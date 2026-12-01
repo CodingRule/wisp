@@ -1,0 +1,302 @@
+---
+import "../styles/global.css";
+import shot from "../assets/wisp-window.png";
+import { download, extras, features, limits, releases, repo, rows, size } from "../data/facts";
+
+const base = import.meta.env.BASE_URL.replace(/\/$/, "");
+const share = `${((size.zippedKb / size.floppyKb) * 100).toFixed(1)}%`;
+const title = "Wisp: a whole browser on one floppy";
+const description =
+  "Wisp is a 1.6 MB web browser for Windows. Native Rust and assembly around the engine Windows already ships. Opens in 80 ms, idles on 9 MB, blocks ads by default.";
+const left = features.slice(0, 3);
+const right = features.slice(3);
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    <meta name="theme-color" content="#1d3fd0" />
+    <link rel="icon" type="image/svg+xml" href={`${base}/favicon.svg`} />
+    <link rel="canonical" href={new URL(`${base}/`, Astro.site)} />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content={new URL(`${base}/`, Astro.site)} />
+    <meta property="og:image" content={new URL(shot.src, Astro.site)} />
+    <meta name="twitter:card" content="summary_large_image" />
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to the page</a>
+
+    <header class="front" id="top">
+      <div class="wrap">
+        <div class="top">
+          <a class="brand" href={`${base}/`} aria-label="Wisp, home">Wisp</a>
+
+          <div class="shutter-bay">
+            <div class="opening figures" aria-hidden="true">
+              <b>{size.bytes}</b>bytes
+            </div>
+            <div class="shutter" data-shutter>
+              <div class="plate"></div>
+              <button class="shutter-toggle" type="button" aria-pressed="false" data-shutter-toggle>
+                <span class="visually-hidden">Slide the shutter</span>
+                <svg class="grip" viewBox="0 0 16 10" aria-hidden="true">
+                  <path d="M6 1 1 5l5 4M10 1l5 4-5 4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"></path>
+                </svg>
+              </button>
+              <nav class="nav moulded" aria-label="Sections">
+                <a href="#numbers">Numbers</a>
+                <a href="#features">Features</a>
+                <a href="#limits">Limits</a>
+                <a href={repo}>Source</a>
+              </nav>
+            </div>
+          </div>
+
+          <svg class="arrow" viewBox="0 0 48 44" aria-hidden="true">
+            <path d="M24 2 46 26H33v16H15V26H2Z" fill="currentColor"></path>
+          </svg>
+        </div>
+
+        <main class="label" id="main">
+          <div class="band moulded" aria-hidden="true">
+            <span>Wisp 0.1</span>
+            <span>2HD &middot; 1.44 MB</span>
+          </div>
+
+          <section class="hero">
+            <div>
+              <h1 class="display">A whole browser. <em>One floppy.</em></h1>
+              <p class="lede">
+                Wisp is a Windows browser that weighs {size.mb}, opens in 80 milliseconds and idles on 9 MB. Zipped, it
+                fits on a single 1.44 MB disk.
+              </p>
+              <div class="actions">
+                <a class="button" href={download}>
+                  <span class="cap">
+                    <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true">
+                      <path d="M9 2v10M4.5 8 9 12.5 13.5 8M3 15.5h12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"></path>
+                    </svg>
+                  </span>
+                  Download for Windows
+                </a>
+                <span class="fineprint">wisp.exe &middot; {size.mb} &middot; Windows 10 and 11 &middot; free, MIT</span>
+              </div>
+            </div>
+
+            <div class="gauge">
+              <span class="note" aria-hidden="true">it fits!</span>
+              <div class="big">{size.zippedKb}<span>KB</span></div>
+              <div class="track" role="img" aria-label={`${size.zippedKb} of ${size.floppyKb} kilobytes used`}>
+                <div class="fill" style={`--share:${share}`}></div>
+              </div>
+              <p class="of">zipped, of the {size.floppyKb.toLocaleString("en")} KB on one floppy</p>
+            </div>
+          </section>
+
+          <section class="numbers" id="numbers">
+            <div class="intro">
+              <h2 class="display">Measured, not claimed.</h2>
+              <p>
+                Wisp borrows the engine that is already inside Windows, the way Search borrows the one inside macOS. So
+                the program is only the part you see, and that part is native code.
+              </p>
+            </div>
+
+            <table class="ruled">
+              <thead>
+                <tr>
+                  <th scope="col"><span class="visually-hidden">Measure</span></th>
+                  <th scope="col" class="us">Wisp, measured</th>
+                  <th scope="col">Search, by its own site</th>
+                </tr>
+              </thead>
+              <tbody>
+                {
+                  rows.map((r) => (
+                    <tr class={r.note ? "honest" : undefined}>
+                      <th scope="row">{r.what}</th>
+                      <td class="us figures" data-who="Wisp">
+                        {r.wisp}
+                      </td>
+                      <td class="them figures" data-who="Search">
+                        {r.search}
+                      </td>
+                    </tr>
+                  ))
+                }
+              </tbody>
+            </table>
+
+            <div class="method">
+              <p>
+                <strong>How Wisp was measured.</strong> Release build, one Windows 11 PC, 1 December 2026. Launch is process
+                start to a window on screen, over four warm runs; the first run took 240 ms. Memory is private bytes 30
+                seconds after launch.
+              </p>
+              <p>
+                <strong>About the tinted row.</strong> Pages render in Chromium, through WebView2, and cost what Chromium
+                costs: that article was 14 MB of Wisp and 226 MB of engine. What Wisp controls is everything around the
+                page.
+              </p>
+              <p>
+                <strong>About the other column.</strong> Search's figures are quoted from searchbrowser.app and were not
+                measured here. No other browser was measured, so none is listed.
+              </p>
+            </div>
+          </section>
+        </main>
+
+        <div class="corners" aria-hidden="true">
+          <div class="notch"></div>
+          <span class="moulded">HD</span>
+          <div class="tab"><i></i></div>
+        </div>
+      </div>
+    </header>
+
+    <section class="steel" aria-labelledby="look">
+      <div class="wrap">
+        <div class="head">
+          <h2 class="display" id="look">This is all of it.</h2>
+          <p>
+            No ribbon, no toolbar rows, no start page full of news. Tabs on the left, the address in a pill, the page in
+            the rest. Every shape is a pill or a circle, and everything that changes, moves.
+          </p>
+        </div>
+        <figure>
+          <div class="shot">
+            <img
+              src={shot.src}
+              width={shot.width}
+              height={shot.height}
+              alt="The Wisp window showing this page: a dark sidebar with one open tab, two colour-coded tab groups and two accounts, and a rounded address bar above the page."
+              loading="lazy"
+              decoding="async"
+            />
+          </div>
+          <figcaption>A real capture of the 0.1 build. The tab groups and the two accounts are sample data.</figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section class="back" id="features" aria-labelledby="on-disk">
+      <div class="wrap">
+        <h2 class="display" id="on-disk">What is on the disk.</h2>
+        <div class="pinned">
+          {
+            left.map((f) => (
+              <article class="pin left">
+                <h3>{f.title}</h3>
+                <p>{f.text}</p>
+              </article>
+            ))
+          }
+          <svg class="hub" viewBox="0 0 200 200" aria-hidden="true">
+            <circle cx="100" cy="100" r="98" fill="currentColor"></circle>
+            <circle cx="100" cy="100" r="80" fill="none" stroke="#8d95a1" stroke-width="3"></circle>
+            <g class="rotor">
+              <circle cx="100" cy="100" r="58" fill="#8d95a1"></circle>
+              <rect x="86" y="86" width="28" height="28" rx="3" fill="#152fa3"></rect>
+              <rect x="128" y="88" width="12" height="26" rx="3" fill="#152fa3"></rect>
+            </g>
+          </svg>
+          {
+            right.map((f) => (
+              <article class="pin right">
+                <h3>{f.title}</h3>
+                <p>{f.text}</p>
+              </article>
+            ))
+          }
+        </div>
+        <ul class="extras" aria-label="Also on the disk">
+          {extras.map((e) => <li>{e}</li>)}
+        </ul>
+      </div>
+    </section>
+
+    <section class="limits" id="limits" aria-labelledby="wont">
+      <div class="wrap">
+        <div class="head">
+          <div>
+            <h2 class="display" id="wont">What it does not do.</h2>
+            <p>A small browser is small because of what it leaves out. Here is the list, before you find it yourself.</p>
+          </div>
+          <div class="switch" aria-hidden="true"><i></i></div>
+        </div>
+        <ul class="limit-list">
+          {
+            limits.map((l) => (
+              <li>
+                <h3>{l.title}</h3>
+                <p>{l.text}</p>
+              </li>
+            ))
+          }
+        </ul>
+      </div>
+    </section>
+
+    <footer class="insert">
+      <div class="wrap">
+        <div class="close">
+          <svg class="big-arrow" viewBox="0 0 48 44" aria-hidden="true">
+            <path d="M24 2 46 26H33v16H15V26H2Z" fill="currentColor"></path>
+          </svg>
+          <div>
+            <h2 class="display">Insert disk.</h2>
+            <p>
+              One file, {size.mb}. Nothing to install and no account to make: run it, and the browser is open before you
+              have let go of the mouse.
+            </p>
+            <div class="actions">
+              <a class="button on-yellow" href={download}>
+                <span class="cap">
+                  <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true">
+                    <path d="M9 2v10M4.5 8 9 12.5 13.5 8M3 15.5h12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"></path>
+                  </svg>
+                </span>
+                Download wisp.exe
+              </a>
+              <a class="quiet-link" href={repo}>Read the source</a>
+            </div>
+          </div>
+        </div>
+        <div class="foot">
+          <span>Wisp is open source under the MIT licence. It is not affiliated with Search.</span>
+          <ul>
+            <li><a href={repo}>GitHub</a></li>
+            <li><a href={releases}>All releases</a></li>
+            <li><a href={`${repo}/issues`}>Report a problem</a></li>
+            <li><a href="#top">Back to the top</a></li>
+          </ul>
+        </div>
+      </div>
+    </footer>
+
+    <script is:inline>
+      // The shutter is the page's one authored moment. It rests closed, so the
+      // page is complete without script; it slides open once on arrival and
+      // after that belongs to the visitor.
+      (() => {
+        const shutter = document.querySelector("[data-shutter]");
+        const toggle = document.querySelector("[data-shutter-toggle]");
+        if (!shutter || !toggle) return;
+        const set = (open) => {
+          shutter.classList.toggle("is-open", open);
+          toggle.setAttribute("aria-pressed", String(open));
+        };
+        toggle.addEventListener("click", () => set(!shutter.classList.contains("is-open")));
+        if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
+          setTimeout(() => set(true), 380);
+        }
+      })();
+    </script>
+  </body>
+</html>

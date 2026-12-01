@@ -5,4 +5,5 @@ export default defineConfig({
   site: "https://codingrule.github.io",
   base: "/wisp",
   trailingSlash: "ignore",
+  devToolbar: { enabled: false },
 });

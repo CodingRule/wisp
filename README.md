@@ -2,6 +2,10 @@
 
 A web browser for Windows that is 1.6 MB.
 
+**[Download wisp.exe](https://github.com/CodingRule/wisp/releases/latest/download/wisp.exe)** · [Website](https://codingrule.github.io/wisp/) · [All releases](https://github.com/CodingRule/wisp/releases)
+
+There is nothing to install: download the file and run it. It is not code-signed yet, so Windows may show a warning the first time.
+
 Wisp is a native shell, written in Rust with an assembly ad-block matcher, around the WebView2 engine that Windows already ships. It bundles no engine of its own, which is why it is small, and it draws its own interface, which is why it opens at once.
 
 ## Numbers
