@@ -6,6 +6,7 @@
 
 mod asm;
 mod gfx;
+mod menu;
 mod store;
 mod web;
 
@@ -32,7 +33,7 @@ use windows::{
             WindowsAndMessaging::*,
         },
     },
-    core::{HSTRING, PCWSTR, w},
+    core::{HSTRING, Interface, PCWSTR, w},
 };
 
 // ---- layout (DIPs). Every shape is a pill or a circle, and anything nested
@@ -106,6 +107,10 @@ pub const CMD_READER: usize = 26;
 pub const CMD_BLOCKLIST: usize = 27;
 pub const CMD_REFRESH: usize = 28;
 pub const CMD_SYNC: usize = 29;
+pub const CMD_DOWNLOADS: usize = 30;
+
+/// Site icons are kept as 32 by 32 premultiplied BGRA.
+pub const ICON: u32 = 32;
 
 #[derive(Clone, Copy)]
 pub struct Pal {
@@ -134,6 +139,7 @@ enum Hit {
     Star,
     Split,
     Shield,
+    Downloads,
     Menu,
     Min,
     Max,
@@ -210,6 +216,20 @@ pub struct Account {
     pub added: i64,
 }
 
+/// A download the engine is carrying out, watched for the progress button.
+pub struct Download {
+    pub op: ICoreWebView2DownloadOperation,
+    pub got: i64,
+    pub total: i64,
+    pub live: bool,
+}
+
+/// What identifies a site for its icon: the host, without "www.".
+pub fn site_key(url: &str) -> String {
+    let host = asm::host_of(url);
+    host.strip_prefix("www.").unwrap_or(&host).to_string()
+}
+
 /// An unpacked Chrome extension kept in the data folder.
 pub struct Extension {
     pub name: String,
@@ -259,6 +279,12 @@ pub struct App {
     pub extensions: Vec<Extension>,
     /// Profiles that already had this session's extensions loaded into them.
     pub ext_profiles: Vec<u32>,
+    /// Site icons by host, loaded from disk the first time each is needed.
+    icons: Vec<(String, Vec<u8>)>,
+    icon_miss: Vec<String>,
+    pub downloads: Vec<Download>,
+    /// When the last download finished, for a moment of acknowledgement.
+    pub download_done: u64,
     pub hinst: HINSTANCE,
 }
 
@@ -317,6 +343,8 @@ pub struct Win {
     split_t: f32,
     /// A split on its way shut; its panes stay up until the slide ends.
     closing: Option<(u32, u32)>,
+    /// Site icons as bitmaps for this window's own drawing surface.
+    icon_bmps: Vec<(String, windows::Win32::Graphics::Direct2D::ID2D1Bitmap)>,
 }
 
 static APP: AtomicPtr<App> = AtomicPtr::new(null_mut());
@@ -385,6 +413,7 @@ pub fn key_cmd(vk: u32) -> Option<(usize, isize)> {
         (true, false, false, VK_G) => (CMD_GROUP, 0),
         (true, false, false, VK_D) => (CMD_BOOKMARK, 0),
         (true, false, false, VK_H) => (CMD_HISTORY, 0),
+        (true, false, false, VK_J) => (CMD_DOWNLOADS, 0),
         (true, true, false, VK_O) => (CMD_BOOKMARKS, 0),
         (false, false, false, VK_F9) => (CMD_READER, 0),
         (false, false, true, VK_LEFT) => (CMD_BACK, 0),
@@ -406,7 +435,7 @@ fn pack(c: [f32; 3]) -> u32 {
 }
 
 /// `a` moved a fraction `t` of the way towards `b`.
-fn mix(a: u32, b: u32, t: f32) -> u32 {
+pub fn mix(a: u32, b: u32, t: f32) -> u32 {
     let (a, b) = (rgb3(a), rgb3(b));
     pack([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t])
 }
@@ -446,6 +475,14 @@ fn avatar(url: &str) -> (u32, String) {
     let hue = (asm::hash_str(host) % 360) as f32;
     let letter = host.chars().find(|c| c.is_alphanumeric()).unwrap_or('?').to_uppercase().to_string();
     (hsl(hue, 0.52, 0.52), letter)
+}
+
+fn open_downloads_folder() {
+    let Some(home) = std::env::var_os("USERPROFILE") else { return };
+    let dir = HSTRING::from(PathBuf::from(home).join("Downloads").as_os_str());
+    unsafe {
+        windows::Win32::UI::Shell::ShellExecuteW(None, w!("open"), &dir, None, None, SW_SHOWNORMAL);
+    }
 }
 
 /// The system's folder picker.
@@ -494,6 +531,7 @@ struct TopGeom {
     reload: Rc,
     pill: Rc,
     star: Rc,
+    downloads: Option<Rc>,
     split: Option<Rc>,
     shield: Option<Rc>,
     menu: Rc,
@@ -547,6 +585,10 @@ impl App {
             ticks: 0,
             extensions: Vec::new(),
             ext_profiles: Vec::new(),
+            icons: Vec::new(),
+            icon_miss: Vec::new(),
+            downloads: Vec::new(),
+            download_done: 0,
             hinst: HINSTANCE::default(),
         }
     }
@@ -644,6 +686,63 @@ impl App {
             let _ = writeln!(out, "sync={}", dir.display());
         }
         let _ = std::fs::write(self.data_dir.join("config.txt"), out);
+    }
+
+    fn icon_file(&self, key: &str) -> PathBuf {
+        self.data_dir.join("icons").join(format!("{:016x}.bgra", asm::hash_str(key)))
+    }
+
+    /// A site's icon pixels: from memory, else from disk, looked for once.
+    fn icon_pixels(&mut self, key: &str) -> Option<&[u8]> {
+        if key.is_empty() {
+            return None;
+        }
+        if !self.icons.iter().any(|i| i.0 == key) {
+            if self.icon_miss.iter().any(|m| m == key) {
+                return None;
+            }
+            match std::fs::read(self.icon_file(key)) {
+                Ok(px) if px.len() == (ICON * ICON * 4) as usize => self.icons.push((key.to_string(), px)),
+                _ => {
+                    self.icon_miss.push(key.to_string());
+                    return None;
+                }
+            }
+        }
+        self.icons.iter().find(|i| i.0 == key).map(|i| i.1.as_slice())
+    }
+
+    /// A page announced its icon: keep it for this site, in memory and on disk.
+    pub fn set_icon(&mut self, key: &str, pixels: Vec<u8>) {
+        if key.is_empty() || pixels.len() != (ICON * ICON * 4) as usize {
+            return;
+        }
+        let file = self.icon_file(key);
+        if let Some(dir) = file.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        let _ = std::fs::write(file, &pixels);
+        self.icon_miss.retain(|m| m != key);
+        self.icons.retain(|i| i.0 != key);
+        self.icons.push((key.to_string(), pixels));
+        for w in wins() {
+            w.icon_bmps.retain(|b| b.0 != key);
+            w.repaint();
+        }
+    }
+
+    /// Progress of the downloads under way, 0 to 1; negative when the total
+    /// is not known; `None` when nothing is downloading.
+    pub fn download_progress(&self) -> Option<f32> {
+        let live: Vec<&Download> = self.downloads.iter().filter(|d| d.live).collect();
+        if live.is_empty() {
+            return None;
+        }
+        if live.iter().any(|d| d.total <= 0) {
+            return Some(-1.0);
+        }
+        let (got, total) = live.iter().fold((0i64, 0i64), |a, d| (a.0 + d.got, a.1 + d.total));
+        Some((got as f32 / total as f32).clamp(0.0, 1.0))
     }
 
     pub fn ext_dir(&self) -> PathBuf {
@@ -1003,6 +1102,7 @@ impl Win {
             tint: rgb3(ACCENTS[color % MAX_SPACES]),
             split_t: 0.0,
             closing: None,
+            icon_bmps: Vec::new(),
         })
     }
 
@@ -1064,6 +1164,17 @@ impl Win {
         p.hover = mix(p.hover, t, k);
         p.active = mix(p.active, t, k * 1.3);
         p
+    }
+
+    /// A site's icon as a bitmap on this window's drawing surface.
+    fn icon(&mut self, g: &Gfx, url: &str) -> Option<windows::Win32::Graphics::Direct2D::ID2D1Bitmap> {
+        let key = site_key(url);
+        if let Some(b) = self.icon_bmps.iter().find(|b| b.0 == key) {
+            return Some(b.1.clone());
+        }
+        let bmp = g.bitmap(app().icon_pixels(&key)?, ICON)?;
+        self.icon_bmps.push((key, bmp.clone()));
+        Some(bmp)
     }
 
     /// How lit a control's hover highlight is, 0 to 1.
@@ -1524,8 +1635,9 @@ impl Win {
         let menu = Rc::new(cap - 10.0 - BTN, y, BTN, BTN);
         let shield = roomy.then(|| Rc::new(menu.x - 4.0 - 58.0, y, 58.0, BTN));
         let split = shield.map(|s| Rc::new(s.x - 4.0 - BTN, y, BTN, BTN));
+        let downloads = split.map(|s| Rc::new(s.x - 4.0 - BTN, y, BTN, BTN));
         let lo = nav + 3.0 * step + 4.0;
-        let hi = split.map(|s| s.x).unwrap_or(menu.x) - 8.0;
+        let hi = downloads.map(|s| s.x).unwrap_or(menu.x) - 8.0;
         let pw = (hi - lo).clamp(40.0, 720.0);
         let px = lo + ((hi - lo) - pw).max(0.0) / 2.0;
         let pill = Rc::new(px, y - 1.0, pw, BTN + 2.0);
@@ -1538,6 +1650,7 @@ impl Win {
             reload: Rc::new(nav + 2.0 * step, y, BTN, BTN),
             pill,
             star,
+            downloads,
             split,
             shield,
             menu,
@@ -1819,6 +1932,26 @@ impl Win {
         self.btn(g, Hit::Menu, geo.menu);
         g.text("\u{E712}", geo.menu, &g.icon, p.text, 0.9);
 
+        // Downloads: the arrow, with a bar under it while something is coming
+        // down, and a moment in the space colour when it lands.
+        if let Some(r) = geo.downloads {
+            self.btn(g, Hit::Downloads, r);
+            let progress = a.download_progress();
+            let fresh = a.download_done != 0 && now().saturating_sub(a.download_done) < 4000;
+            let lit = progress.is_some() || fresh;
+            g.text("\u{E896}", Rc::new(r.x, r.y - if progress.is_some() { 2.0 } else { 0.0 }, r.w, r.h), &g.icon, if lit { accent } else { p.text }, 0.9);
+            if let Some(done) = progress {
+                let track = Rc::new(r.x + 7.0, r.y + r.h - 7.5, r.w - 14.0, 3.0);
+                g.fill(track, 1.5, p.dim, 0.35);
+                let part = if done < 0.0 { 1.0 } else { done.max(0.06) };
+                let glow = if done < 0.0 { 0.45 + 0.4 * ((now() % 1000) as f32 / 1000.0 * std::f32::consts::TAU).sin().abs() } else { 1.0 };
+                g.fill(Rc::new(track.x, track.y, track.w * part, track.h), 1.5, accent, glow);
+            }
+            if lit {
+                self.start_anim();
+            }
+        }
+
         // Split view: two panes.
         if let Some(r) = geo.split {
             self.btn(g, Hit::Split, r);
@@ -2060,10 +2193,16 @@ impl Win {
                     if let Some(gr) = self.groups.iter().find(|gr| gr.id == row.group) {
                         g.fill(Rc::new(2.5, top + 7.0, 3.0, ROW_H - 14.0), 1.5, ACCENTS[gr.color], 0.9);
                     }
-                    let (color, letter) = avatar(&row.url);
                     let alpha = fa * if row.loading { pulse } else if row.live { 1.0 } else { 0.4 };
-                    g.dot(lead, mid, 10.0, color, alpha);
-                    g.text(&letter, Rc::new(lead - 10.0, mid - 10.5, 20.0, 20.0), &g.bold, 0xFFFFFF, alpha.max(0.6 * fa));
+                    // The site's own icon when it has given one, else its letter.
+                    match self.icon(g, &row.url) {
+                        Some(bmp) => g.image(&bmp, Rc::new(lead - 9.0, mid - 9.0, 18.0, 18.0), 5.0, alpha),
+                        None => {
+                            let (color, letter) = avatar(&row.url);
+                            g.dot(lead, mid, 10.0, color, alpha);
+                            g.text(&letter, Rc::new(lead - 10.0, mid - 10.5, 20.0, 20.0), &g.bold, 0xFFFFFF, alpha.max(0.6 * fa));
+                        }
+                    }
                     if open {
                         let ta = fa * if is_active { 1.0 } else if row.live { 0.72 } else { 0.5 };
                         let tr = if hot && !lifted { Rc::new(text_r.x, top, text_r.w - 12.0, ROW_H) } else { text_r };
@@ -2162,6 +2301,7 @@ impl Win {
                 Hit::Pill => self.focus_bar(),
                 Hit::Star => self.run(CMD_BOOKMARK, 0),
                 Hit::Menu => self.main_menu(),
+                Hit::Downloads => self.run(CMD_DOWNLOADS, 0),
                 Hit::Split => self.toggle_split(),
                 Hit::Shield => {
                     let a = app();
@@ -2198,24 +2338,9 @@ impl Win {
         }
     }
 
-    /// Native popup menu at the cursor; returns the chosen id, or 0.
+    /// The shell's own popup menu at the pointer; returns the chosen id, or 0.
     unsafe fn menu(&self, items: &[(usize, String)]) -> usize {
-        unsafe {
-            let Ok(m) = CreatePopupMenu() else { return 0 };
-            for (id, label) in items {
-                let _ = if *id == 0 {
-                    AppendMenuW(m, MF_SEPARATOR, 0, PCWSTR::null())
-                } else {
-                    AppendMenuW(m, MF_STRING, *id, &HSTRING::from(label.as_str()))
-                };
-            }
-            let mut pt = POINT::default();
-            let _ = GetCursorPos(&mut pt);
-            let _ = SetForegroundWindow(self.hwnd);
-            let chosen = TrackPopupMenu(m, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, None, self.hwnd, None);
-            let _ = DestroyMenu(m);
-            chosen.0 as usize
-        }
+        menu::popup(self.hwnd, self.scale, self.chrome(), self.accent(), items, None)
     }
 
     fn context(&mut self, h: Hit) {
@@ -2400,6 +2525,18 @@ impl Win {
                     self.repaint();
                 }
                 CMD_SYNC => app().sync_now(),
+                CMD_DOWNLOADS => {
+                    // The engine keeps the list, with its own safety checks;
+                    // this opens or closes it. With no page, show the folder.
+                    match wv.and_then(|w| w.cast::<ICoreWebView2_9>().ok()) {
+                        Some(w9) => {
+                            let mut open = windows::core::BOOL(0);
+                            let _ = w9.IsDefaultDownloadDialogOpen(&mut open);
+                            let _ = if open.as_bool() { w9.CloseDefaultDownloadDialog() } else { w9.OpenDefaultDownloadDialog() };
+                        }
+                        None => open_downloads_folder(),
+                    }
+                }
                 CMD_REFRESH => {
                     // A wisp: page changed its own data; rebuild it.
                     if let Some(url) = self.tabr(arg as u32).map(|t| t.url.clone()).filter(|u| u.starts_with("wisp:")) {
@@ -2459,7 +2596,13 @@ impl Win {
         if on_page {
             items.push((1, s(if self.star.1 { "Remove bookmark\tCtrl+D" } else { "Bookmark this page\tCtrl+D" })));
         }
-        items.extend([(2, s("Bookmarks\tCtrl+Shift+O")), (3, s("History\tCtrl+H")), (0, s(""))]);
+        items.extend([
+            (2, s("Bookmarks\tCtrl+Shift+O")),
+            (3, s("History\tCtrl+H")),
+            (13, s("Downloads\tCtrl+J")),
+            (14, s("Open the downloads folder")),
+            (0, s("")),
+        ]);
         if on_page {
             items.extend([(4, s("Reading mode\tF9")), (5, s("Translate this page")), (0, s(""))]);
         }
@@ -2485,7 +2628,17 @@ impl Win {
             (8, s("New window\tCtrl+N")),
             (9, s("Keyboard shortcuts\tF1")),
         ]);
-        match unsafe { self.menu(&items) } {
+        // The main menu hangs from its button, right edges aligned.
+        let (cw, _) = self.client();
+        let b = self.top_geom(cw as f32 / self.scale).menu;
+        let mut at = POINT {
+            x: ((b.x + b.w) * self.scale).round() as i32,
+            y: ((b.y + b.h + 6.0) * self.scale).round() as i32,
+        };
+        unsafe {
+            let _ = ClientToScreen(self.hwnd, &mut at);
+        }
+        match menu::popup(self.hwnd, self.scale, self.chrome(), self.accent(), &items, Some(at)) {
             1 => self.run(CMD_BOOKMARK, 0),
             2 => self.run(CMD_BOOKMARKS, 0),
             3 => self.run(CMD_HISTORY, 0),
@@ -2534,6 +2687,8 @@ impl Win {
                     }
                 }
             }
+            13 => self.run(CMD_DOWNLOADS, 0),
+            14 => open_downloads_folder(),
             n if n >= 200 => {
                 if let Some(name) = ext_names.get(n - 200) {
                     app().remove_extension(name);
@@ -3268,6 +3423,7 @@ fn main() {
             lpszClassName: w!("WispWindow"),
             ..Default::default()
         });
+        menu::register(a.hinst);
         RegisterClassExW(&WNDCLASSEXW {
             cbSize: size_of::<WNDCLASSEXW>() as u32,
             lpfnWndProc: Some(pane_proc),

@@ -7,6 +7,8 @@ use webview2_com::{
     DocumentTitleChangedEventHandler, FocusChangedEventHandler, HistoryChangedEventHandler,
     Microsoft::Web::WebView2::Win32::*, NavigationCompletedEventHandler, NavigationStartingEventHandler,
     WebMessageReceivedEventHandler,
+    BytesReceivedChangedEventHandler, DownloadStartingEventHandler, FaviconChangedEventHandler,
+    GetFaviconCompletedHandler, StateChangedEventHandler,
     NewWindowRequestedEventHandler, ProcessFailedEventHandler, ProfileAddBrowserExtensionCompletedHandler,
     BrowserExtensionRemoveCompletedHandler, ProfileGetBrowserExtensionsCompletedHandler, SourceChangedEventHandler, TrySuspendCompletedHandler,
     WebResourceRequestedEventHandler, WindowCloseRequestedEventHandler, take_pwstr,
@@ -23,7 +25,7 @@ use windows::{
 };
 
 use crate::{
-    App, BOOKMARKS_URL, CMD_ACTIVATE, CMD_SYNC, Extension, CMD_CLOSE_TAB, CMD_DISCARD, CMD_FULLSCREEN, CMD_REFRESH, DISCARD_MS, HELP_URL,
+    App, BOOKMARKS_URL, CMD_ACTIVATE, CMD_SYNC, Download, Extension, ICON, site_key, CMD_CLOSE_TAB, CMD_DISCARD, CMD_FULLSCREEN, CMD_REFRESH, DISCARD_MS, HELP_URL,
     HISTORY_URL, SUSPEND_MS, WM_CMD, Win, app, asm, key_cmd, now, win_of, wins,
 };
 
@@ -197,6 +199,96 @@ impl App {
             }));
             let _ = CreateCoreWebView2EnvironmentWithOptions(PCWSTR::null(), &dir, &opts, &handler);
         }
+    }
+}
+
+/// Decode the icon the engine hands over (a PNG stream) to 32 by 32
+/// premultiplied BGRA, using the image codecs that ship with Windows.
+unsafe fn decode_icon(stream: &windows::Win32::System::Com::IStream) -> Option<Vec<u8>> {
+    use windows::Win32::Graphics::Imaging::*;
+    use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
+    unsafe {
+        let wic: IWICImagingFactory = CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER).ok()?;
+        let frame = wic.CreateDecoderFromStream(stream, std::ptr::null(), WICDecodeMetadataCacheOnDemand).ok()?.GetFrame(0).ok()?;
+        let scaler = wic.CreateBitmapScaler().ok()?;
+        scaler.Initialize(&frame, ICON, ICON, WICBitmapInterpolationModeFant).ok()?;
+        let convert = wic.CreateFormatConverter().ok()?;
+        convert
+            .Initialize(&scaler, &GUID_WICPixelFormat32bppPBGRA, WICBitmapDitherTypeNone, None, 0.0, WICBitmapPaletteTypeCustom)
+            .ok()?;
+        let mut px = vec![0u8; (ICON * ICON * 4) as usize];
+        convert.CopyPixels(std::ptr::null(), ICON * 4, &mut px).ok()?;
+        Some(px)
+    }
+}
+
+/// Ask the engine for the page's icon as a PNG and keep it for the site.
+unsafe fn fetch_icon(id: u32, wv: &ICoreWebView2) {
+    unsafe {
+        let Ok(wv15) = wv.cast::<ICoreWebView2_15>() else { return };
+        // The site is fixed now, so a slow answer cannot land on the next page.
+        let key = site_key(&string(|p| wv.Source(p)));
+        let done = GetFaviconCompletedHandler::create(Box::new(move |_err, stream| {
+            let still_there = win_of(id).and_then(|w| w.tab(id)).is_some_and(|t| site_key(&t.url) == key);
+            if still_there && let Some(px) = stream.and_then(|s| decode_icon(&s)) {
+                app().set_icon(&key, px);
+            }
+            Ok(())
+        }));
+        let _ = wv15.GetFavicon(COREWEBVIEW2_FAVICON_IMAGE_FORMAT_PNG, &done);
+    }
+}
+
+/// Follow a download so the toolbar button can show how far along it is.
+unsafe fn track_download(op: ICoreWebView2DownloadOperation) {
+    unsafe {
+        let a = app();
+        if !a.downloads.iter().any(|d| d.live) {
+            a.downloads.clear();
+        }
+        let mut total = 0i64;
+        let _ = op.TotalBytesToReceive(&mut total);
+        let mut tok = 0i64;
+        let refresh = || {
+            for w in wins() {
+                w.start_anim();
+                w.repaint();
+            }
+        };
+        let _ = op.add_BytesReceivedChanged(
+            &BytesReceivedChangedEventHandler::create(Box::new(move |op, _| {
+                let Some(op) = op else { return Ok(()) };
+                let (mut got, mut total) = (0i64, 0i64);
+                let _ = op.BytesReceived(&mut got);
+                let _ = op.TotalBytesToReceive(&mut total);
+                if let Some(d) = app().downloads.iter_mut().find(|d| d.op == op) {
+                    d.got = got;
+                    d.total = total;
+                }
+                refresh();
+                Ok(())
+            })),
+            &mut tok,
+        );
+        let _ = op.add_StateChanged(
+            &StateChangedEventHandler::create(Box::new(move |op, _| {
+                let Some(op) = op else { return Ok(()) };
+                let mut state = COREWEBVIEW2_DOWNLOAD_STATE_IN_PROGRESS;
+                let _ = op.State(&mut state);
+                if state != COREWEBVIEW2_DOWNLOAD_STATE_IN_PROGRESS {
+                    let a = app();
+                    if let Some(d) = a.downloads.iter_mut().find(|d| d.op == op) {
+                        d.live = false;
+                    }
+                    a.download_done = now();
+                }
+                refresh();
+                Ok(())
+            })),
+            &mut tok,
+        );
+        a.downloads.push(Download { op, got: 0, total, live: true });
+        refresh();
     }
 }
 
@@ -564,12 +656,20 @@ fn on_controller(id: u32, ctrl: Option<ICoreWebView2Controller>) {
         );
 
         let _ = wv.add_NavigationCompleted(
-            &NavigationCompletedEventHandler::create(Box::new(move |_, _| {
+            &NavigationCompletedEventHandler::create(Box::new(move |wv, args| {
                 let Some(w) = win_of(id) else { return Ok(()) };
                 if let Some(t) = w.tab(id) {
                     t.loading = false;
                 }
                 w.repaint();
+                // Only a page that really arrived may set the tab's icon.
+                let mut ok = BOOL(0);
+                if let Some(args) = args {
+                    let _ = args.IsSuccess(&mut ok);
+                }
+                if let Some(wv) = wv.filter(|_| ok.as_bool()) {
+                    fetch_icon(id, &wv);
+                }
                 Ok(())
             })),
             &mut tok,
@@ -613,6 +713,37 @@ fn on_controller(id: u32, ctrl: Option<ICoreWebView2Controller>) {
             })),
             &mut tok,
         );
+
+        // Site icons. The handler asks the engine for the icon as a PNG and
+        // keeps it for the site, so sleeping tabs and later sessions have it.
+        if let Ok(wv15) = wv.cast::<ICoreWebView2_15>() {
+            let _ = wv15.add_FaviconChanged(
+                &FaviconChangedEventHandler::create(Box::new(move |wv, _| {
+                    // Mid-navigation the icon may belong to a page that never
+                    // arrives (a download, a redirect); wait for it to land.
+                    let loading = win_of(id).and_then(|w| w.tab(id)).is_none_or(|t| t.loading);
+                    if let Some(wv) = wv.filter(|_| !loading) {
+                        fetch_icon(id, &wv);
+                    }
+                    Ok(())
+                })),
+                &mut tok,
+            );
+        }
+
+        // Downloads stay the engine's job, list and safety checks included;
+        // the shell only watches them for its progress button.
+        if let Ok(wv4) = wv.cast::<ICoreWebView2_4>() {
+            let _ = wv4.add_DownloadStarting(
+                &DownloadStartingEventHandler::create(Box::new(move |_, args| {
+                    if let Some(args) = args {
+                        track_download(args.DownloadOperation()?);
+                    }
+                    Ok(())
+                })),
+                &mut tok,
+            );
+        }
 
         // The history and bookmarks pages ask the shell to change their data.
         // Only a wisp: page is listened to; a website's messages are ignored.

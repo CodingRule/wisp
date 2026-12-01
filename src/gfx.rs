@@ -229,6 +229,59 @@ impl Gfx {
         }
     }
 
+    /// Width of a run of text in DIPs.
+    pub fn measure(&self, text: &str, f: &IDWriteTextFormat) -> f32 {
+        if text.is_empty() {
+            return 0.0;
+        }
+        let w: Vec<u16> = text.encode_utf16().collect();
+        unsafe {
+            let Ok(layout) = self.dw.CreateTextLayout(&w, f, 4000.0, 200.0) else { return 0.0 };
+            let mut m = DWRITE_TEXT_METRICS::default();
+            if layout.GetMetrics(&mut m).is_err() {
+                return 0.0;
+            }
+            m.widthIncludingTrailingWhitespace / self.s
+        }
+    }
+
+    /// A square bitmap from premultiplied BGRA pixels, such as a site icon.
+    pub fn bitmap(&self, bgra: &[u8], n: u32) -> Option<ID2D1Bitmap> {
+        if bgra.len() != (n * n * 4) as usize {
+            return None;
+        }
+        let props = D2D1_BITMAP_PROPERTIES {
+            pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED },
+            dpiX: 96.0,
+            dpiY: 96.0,
+        };
+        unsafe {
+            self.rt
+                .CreateBitmap(D2D_SIZE_U { width: n, height: n }, Some(bgra.as_ptr() as *const _), n * 4, &props)
+                .ok()
+        }
+    }
+
+    /// Draw a bitmap into `r` with rounded corners.
+    pub fn image(&self, bmp: &ID2D1Bitmap, r: Rc, radius: f32, a: f32) {
+        unsafe {
+            let Ok(brush) = self.rt.CreateBitmapBrush(bmp, None, None) else { return };
+            let size = bmp.GetSize();
+            let d = self.rect(r);
+            brush.SetTransform(&Matrix3x2 {
+                M11: (d.right - d.left) / size.width,
+                M12: 0.0,
+                M21: 0.0,
+                M22: (d.bottom - d.top) / size.height,
+                M31: d.left,
+                M32: d.top,
+            });
+            brush.SetOpacity(a);
+            let rr = D2D1_ROUNDED_RECT { rect: d, radiusX: radius * self.s, radiusY: radius * self.s };
+            self.rt.FillRoundedRectangle(&rr, &brush);
+        }
+    }
+
     pub fn text(&self, text: &str, r: Rc, f: &IDWriteTextFormat, rgb: u32, a: f32) {
         if text.is_empty() || r.w <= 0.0 {
             return;
