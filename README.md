@@ -16,7 +16,7 @@ Measured on one Windows 11 PC with the release build. Your machine will differ.
 
 | | Wisp |
 |---|---|
-| Program size | 1,628,672 bytes (945,498 zipped), v0.1.4 |
+| Program size | 1,637,376 bytes (950,807 zipped), v0.1.5 |
 | Launch to window | 74 to 90 ms warm, 240 ms first run |
 | Memory at rest, one empty tab | 9 to 15 MB, no engine process running |
 | One article open | about 14 MB shell + 226 MB engine |

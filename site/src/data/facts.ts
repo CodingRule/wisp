@@ -9,11 +9,11 @@ export const releases = `${repo}/releases`;
 // Sizes are those of the files in the release named here. Kilobytes here are the
 // 1,024-byte kind a floppy is sold in: 1,440 of them make "1.44 MB".
 export const size = {
-  version: "0.1.4",
-  bytes: "1,628,672",
+  version: "0.1.5",
+  bytes: "1,637,376",
   mb: "1.6 MB",
-  zippedBytes: 945498,
-  zippedKb: 923,
+  zippedBytes: 950807,
+  zippedKb: 929,
   floppyKb: 1440,
 };
 
@@ -23,7 +23,7 @@ export type Row = { what: string; wisp: string; search: string; note?: boolean; 
 // and were not measured here; "not published" means the site gives none.
 export const rows: Row[] = [
   { what: "Size on disk", wisp: "1.6 MB", search: "14.9 MB", num: true },
-  { what: "Zipped", wisp: "923 KB", search: "not published", num: true },
+  { what: "Zipped", wisp: "929 KB", search: "not published", num: true },
   { what: "Launch to window", wisp: "74 to 90 ms", search: "not published", num: true },
   { what: "Memory at rest, no page open", wisp: "9 to 15 MB", search: "42 MB", num: true },
   { what: "Engine processes at rest", wisp: "0", search: "1", num: true },
