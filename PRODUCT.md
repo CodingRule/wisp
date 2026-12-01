@@ -42,7 +42,7 @@ Built and working:
 - Vertical tab sidebar that folds to icons, drag to reorder, tab groups, spaces, split view.
 - Tabs tear off into their own window without reloading and dock back into another window.
 - Ad and tracker blocking on by default, with a hosted block list fetched and cached.
-- Accounts: each added email account opens in its own isolated sign-in profile.
+- Accounts: each added email account opens in its own isolated sign-in profile. The shell stores the address and inbox link only; sign-in happens on the provider's page inside the engine, and the shell never reads or stores a password.
 - Bookmarks, history, address-bar completion from history.
 - Import of bookmarks and history from Chrome, Edge, Brave, Vivaldi, Opera, Arc and Firefox.
 - Reading mode, page translation (through Google Translate), folder sync of bookmarks and accounts, unpacked Chrome extensions.
@@ -68,14 +68,15 @@ Undecided: release cadence, an installer, a signed build, whether a block list o
 
 Measured on the owner's Windows 11 PC on 2026-12-01 (release build):
 
-- Program size: 1,644,032 bytes (1.6 MB).
+- Program size: 1,606,656 bytes (1.6 MB), the `wisp.exe` in the v0.1.3 release built by CI. Local builds differ by a few tens of kilobytes with the toolchain.
+- Zipped: 934,224 bytes, the `wisp-windows-x64.zip` in the same release (PowerShell `Compress-Archive`). That is 912 of the 1,024-byte kilobytes a floppy is sold in, against 1,440 on a 1.44 MB disk (63%). CI fails the build if the zip exceeds 1,474,560 bytes.
 - Launch to window: 74 to 90 ms over four warm runs; 240 ms on the first run.
 - Memory at rest, one empty tab, 30 s after launch: 8.7 to 14.8 MB private, zero engine processes.
 - One Wikipedia article open: about 14 MB shell plus 226 MB across six engine processes.
 - Import dry run: 350 bookmarks and 21,004 history entries read from Chrome in 0.7 s.
 - The Verge: 9 requests blocked on load.
 
-Published figures for Search, from its own site: 14.9 MB on disk, 42 MB at rest, macOS only. These are that vendor's claims, not measurements made here.
+Published figures for Search, read from searchbrowser.app on 2026-12-01: 14.9 MB on disk, 42 MB of memory at rest with no site open, 1 process at rest, WebKit as its engine, macOS 14 or later, source under the MIT licence. These are that vendor's claims, not measurements made here. It publishes no zipped size, launch time or per-page memory figure.
 
 Real screenshots of the running shell can be captured from the build. There are no testimonials, users counts, press, awards or independent benchmarks; none may be invented. No figures exist for Chrome, Edge, Firefox or Brave measured on this machine, so the site may not state any.
 

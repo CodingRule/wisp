@@ -255,7 +255,7 @@ h2.display {
   grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: start;
   gap: clamp(0.75rem, 3vw, 2.5rem);
-  min-height: clamp(8.5rem, 16vw, 11rem);
+  min-height: clamp(7rem, min(16vw, 17vh), 11rem);
 }
 
 .brand {
@@ -292,12 +292,12 @@ h2.display {
   container-type: inline-size;
   justify-self: center;
   width: min(100%, 35rem);
-  height: clamp(7.5rem, 14vw, 10rem);
+  height: clamp(6.5rem, min(14vw, 15vh), 10rem);
   /* The window is narrower than the slide, so at rest it sits clear of the
      opening and shows only plastic. */
-  --travel: 5.5rem;
-  --window: 4.75rem;
-  --inset: 1.5rem;
+  --travel: 6.75rem;
+  --window: 6rem;
+  --inset: 1.25rem;
 }
 .plate {
   position: absolute;
@@ -324,8 +324,8 @@ h2.display {
   display: grid;
   place-content: center;
   text-align: center;
-  font-size: 0.56rem;
-  line-height: 1.6;
+  font-size: 0.72rem;
+  line-height: 1.5;
   overflow: hidden;
 }
 .opening b {
@@ -333,7 +333,7 @@ h2.display {
   font-family: var(--display);
   font-stretch: 78%;
   letter-spacing: 0.01em;
-  font-size: 0.86rem;
+  font-size: 1.08rem;
   font-weight: 600;
   color: var(--yellow);
 }
@@ -347,11 +347,15 @@ h2.display {
 .shutter.is-open {
   transform: translateX(var(--travel));
 }
+.shutter-toggle:focus-visible {
+  outline-color: var(--cobalt);
+  outline-offset: -5px;
+}
 .shutter-toggle {
   position: absolute;
   left: 0;
   top: 0;
-  width: 9.5rem;
+  width: 11rem;
   height: 100%;
   border: 0;
   padding: 0;
@@ -360,16 +364,28 @@ h2.display {
   cursor: ew-resize;
   border-radius: 0 0 0 0.6rem;
 }
+/* The control says what it does, stamped beside the window. */
 .shutter-toggle .grip {
   position: absolute;
-  left: 0.5rem;
-  bottom: 0.35rem;
-  width: 1rem;
-  opacity: 0.55;
+  left: calc(var(--inset) + var(--window) + 0.6rem);
+  top: 50%;
+  translate: 0 -50%;
+  display: grid;
+  justify-items: center;
+  gap: 0.35rem;
+  font-size: 0.6rem;
+  color: var(--ink);
+}
+.shutter-toggle .grip svg {
+  width: 1.25rem;
+  transition: transform var(--quick) var(--ease);
+}
+.shutter-toggle:hover .grip svg {
+  transform: scaleX(1.25);
 }
 .nav {
   position: absolute;
-  left: 9.5rem;
+  left: 11.5rem;
   right: 0.9rem;
   top: 0;
   bottom: 0;
@@ -432,10 +448,10 @@ h2.display {
   grid-template-columns: minmax(0, 1fr) auto;
   gap: clamp(1.5rem, 4vw, 3.5rem);
   align-items: end;
-  padding: clamp(1.75rem, 4.5vw, 3.75rem) clamp(1.25rem, 4vw, 3.5rem) clamp(1.75rem, 4vw, 3.25rem);
+  padding: clamp(1.5rem, min(4.5vw, 6vh), 3.75rem) clamp(1.25rem, 4vw, 3.5rem) clamp(1.5rem, min(4vw, 5vh), 3.25rem);
 }
 .hero h1 {
-  font-size: clamp(2.5rem, 0.9rem + 6.6vw, 6rem);
+  font-size: clamp(2.5rem, min(0.9rem + 6.6vw, 9.6vh), 6rem);
 }
 .hero h1 em {
   font-style: normal;
@@ -667,11 +683,12 @@ h2.display {
 }
 .pinned {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) clamp(13rem, 26vw, 21rem) minmax(0, 1fr);
+  position: relative;
+  grid-template-columns: minmax(0, 1fr) clamp(16rem, 33vw, 27rem) minmax(0, 1fr);
   grid-template-rows: repeat(3, auto);
   grid-auto-flow: column;
   column-gap: clamp(1.25rem, 4vw, 4rem);
-  row-gap: clamp(1.5rem, 3.5vw, 2.75rem);
+  row-gap: clamp(1.25rem, 2.5vw, 2rem);
   align-items: center;
   margin-top: clamp(2rem, 5vw, 3.5rem);
 }
@@ -683,6 +700,10 @@ h2.display {
 }
 .pin {
   position: relative;
+}
+.pin h3,
+.limit-list h3 {
+  text-wrap: balance;
 }
 .pin h3 {
   font-family: var(--display);
@@ -706,7 +727,7 @@ h2.display {
   top: 0.62rem;
 }
 .pin::before {
-  width: clamp(1rem, 3.2vw, 3.2rem);
+  width: var(--lead, clamp(1rem, 3.2vw, 3.2rem));
   height: 2px;
   background: var(--steel);
 }
@@ -909,7 +930,7 @@ h2.display {
   /* Ambient: the insert arrows nudge the way you would push a disk in. */
   .js .arrow path,
   .js .big-arrow path {
-    animation: nudge 3.2s var(--inout) infinite;
+    animation: nudge 3.2s var(--inout) 3;
   }
   @keyframes nudge {
     0%,
@@ -1033,28 +1054,35 @@ h2.display {
     grid-template-columns: minmax(0, 1fr);
   }
   .pinned {
-    grid-template-columns: minmax(0, 1fr);
+    grid-template-columns: clamp(4rem, 14vw, 6rem) minmax(0, 1fr);
     grid-template-rows: none;
     grid-auto-flow: row;
+    column-gap: 1.5rem;
+    align-items: start;
   }
   .hub {
     grid-column: 1;
-    grid-row: auto;
-    order: -1;
-    width: min(55%, 13rem);
-    justify-self: start;
+    grid-row: 1 / span 6;
+    position: sticky;
+    top: 1.25rem;
+    width: 100%;
+    align-self: start;
   }
   .pin.left,
   .pin.right {
-    grid-column: 1;
+    grid-column: 2;
     text-align: left;
-    padding: 0 0 0 1.4rem;
+    padding: 0 0 0 1.1rem;
   }
   .pin.left p {
     margin-left: 0;
   }
-  .pin::before {
-    display: none;
+  .pin.left::before,
+  .pin.right::before {
+    left: auto;
+    right: 100%;
+    width: 1.5rem;
+    transform-origin: right center;
   }
   .pin.left::after {
     right: auto;
@@ -1081,24 +1109,33 @@ h2.display {
     width: 100%;
     height: 6.75rem;
     margin-bottom: 1rem;
-    --travel: 5rem;
-    --window: 4.4rem;
-    --inset: 1rem;
+    --travel: 5.4rem;
+    --window: 4.9rem;
+    --inset: 0.8rem;
+  }
+  .opening {
+    font-size: 0.66rem;
+  }
+  .opening b {
+    font-size: 0.95rem;
+  }
+  .shutter-toggle .grip {
+    display: none;
   }
   .shutter-toggle {
-    width: 7.5rem;
+    width: 6.25rem;
   }
   .nav {
-    left: 7.25rem;
+    left: 6.4rem;
     right: 0.5rem;
     display: grid;
     grid-template-columns: repeat(2, auto);
     justify-content: end;
     align-content: center;
     gap: 0.1rem 0.15rem;
-    font-size: 0.62rem;
-    font-stretch: 108%;
-    letter-spacing: 0.06em;
+    font-size: 0.72rem;
+    font-stretch: 100%;
+    letter-spacing: 0.05em;
   }
   .nav a {
     padding: 0.65rem 0.4rem;

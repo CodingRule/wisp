@@ -6,24 +6,27 @@ export const repo = "https://github.com/CodingRule/wisp";
 export const download = `${repo}/releases/latest/download/wisp.exe`;
 export const releases = `${repo}/releases`;
 
+// Sizes are those of the files in the v0.1.3 release. Kilobytes here are the
+// 1,024-byte kind a floppy is sold in: 1,440 of them make "1.44 MB".
 export const size = {
-  bytes: "1,644,032",
+  bytes: "1,606,656",
   mb: "1.6 MB",
-  zippedKb: 922,
+  zippedBytes: 934224,
+  zippedKb: 912,
   floppyKb: 1440,
 };
 
-export type Row = { what: string; wisp: string; search: string; note?: boolean };
+export type Row = { what: string; wisp: string; search: string; note?: boolean; num?: boolean };
 
 // The Search column quotes searchbrowser.app. Those are its maker's figures
 // and were not measured here; "not published" means the site gives none.
 export const rows: Row[] = [
-  { what: "Size on disk", wisp: "1.6 MB", search: "14.9 MB" },
-  { what: "Zipped", wisp: "922 KB", search: "not published" },
-  { what: "Launch to window", wisp: "74 to 90 ms", search: "not published" },
-  { what: "Memory at rest, no page open", wisp: "9 to 15 MB", search: "42 MB" },
-  { what: "Engine processes at rest", wisp: "0", search: "1" },
-  { what: "One article open", wisp: "about 240 MB", search: "not published", note: true },
+  { what: "Size on disk", wisp: "1.6 MB", search: "14.9 MB", num: true },
+  { what: "Zipped", wisp: "912 KB", search: "not published", num: true },
+  { what: "Launch to window", wisp: "74 to 90 ms", search: "not published", num: true },
+  { what: "Memory at rest, no page open", wisp: "9 to 15 MB", search: "42 MB", num: true },
+  { what: "Engine processes at rest", wisp: "0", search: "1", num: true },
+  { what: "One article open", wisp: "about 240 MB", search: "not published", note: true, num: true },
   { what: "Engine", wisp: "WebView2, part of Windows", search: "WebKit, part of macOS" },
   { what: "Runs on", wisp: "Windows 10 and 11", search: "macOS 14 and later" },
   { what: "Licence", wisp: "MIT", search: "MIT" },
@@ -44,11 +47,11 @@ export const features = [
   },
   {
     title: "A profile per account",
-    text: "Add an email address and it opens in its own sign-in profile, so two accounts on one service never collide. Wisp never sees a password.",
+    text: "Add an email address and it opens in its own sign-in profile, so two accounts on one service never collide. Wisp stores the address and nothing else.",
   },
   {
     title: "Bring your things",
-    text: "Bookmarks and history come over from Chrome, Edge, Brave, Vivaldi, Opera, Arc and Firefox in under a second.",
+    text: "Bookmarks and history come over from Chrome, Edge, Brave, Vivaldi, Opera, Arc and Firefox. A full Chrome profile took under a second in testing.",
   },
   {
     title: "Empty costs nothing",
