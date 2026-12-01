@@ -37,16 +37,20 @@ use windows::{
 
 // ---- layout (DIPs). Every shape is a pill or a circle, and anything nested
 // ---- inside a pill sits on the centre of that pill's end cap. -------------
-const TOP: f32 = 46.0;
+const TOP: f32 = 52.0;
 const SIDE_OPEN: f32 = 240.0;
-const SIDE_FOLD: f32 = 48.0;
+const SIDE_FOLD: f32 = 52.0;
 const ROW: f32 = 36.0;
 const ROW_H: f32 = 32.0;
 const CAP: f32 = ROW_H / 2.0;
-const PAD: f32 = 8.0;
+const PAD: f32 = 10.0;
 const GAP: f32 = 8.0;
-const BOTTOM: f32 = 40.0;
+const BOTTOM: f32 = 52.0;
 const PANE_R: f32 = 18.0;
+/// The window's own corner radius. It is the page's radius plus the gap
+/// around the page, so the two arcs share a centre; the round buttons in the
+/// corners (sidebar toggle, close, the first space dot) sit on that centre too.
+const OUTER_R: f32 = PANE_R + GAP;
 const BTN: f32 = 30.0;
 const MAX_SPACES: usize = 6;
 /// Below this width the sidebar folds itself and the top bar drops extras.
@@ -1515,7 +1519,7 @@ impl Win {
         let nav = self.side_w.max(SIDE_FOLD) + 4.0;
         // Three round window buttons, inset from the corner.
         let step = BTN + 4.0;
-        let cap = w - PAD - 3.0 * step + 4.0;
+        let cap = w - y - 3.0 * step + 4.0;
         let roomy = w >= TINY;
         let menu = Rc::new(cap - 10.0 - BTN, y, BTN, BTN);
         let shield = roomy.then(|| Rc::new(menu.x - 4.0 - 58.0, y, 58.0, BTN));
@@ -1864,7 +1868,7 @@ impl Win {
         // Spaces: one coloured dot each.
         let cy = h - BOTTOM / 2.0;
         if open {
-            let x0 = PAD + CAP;
+            let x0 = OUTER_R;
             for i in 0..self.spaces.len() {
                 let cx = x0 + i as f32 * 22.0;
                 let c = ACCENTS[self.spaces[i].color % MAX_SPACES];
@@ -2732,6 +2736,27 @@ impl Win {
         }
     }
 
+    /// Cut the window to a rounded shape whose corners share a centre with
+    /// the page's. Windows fixes its own corners at 8 px, too tight for that.
+    /// Maximised and full-screen windows are left square.
+    fn shape(&self) {
+        unsafe {
+            if self.fullscreen.is_some() || IsZoomed(self.hwnd).as_bool() {
+                SetWindowRgn(self.hwnd, None, true);
+                return;
+            }
+            let (cw, ch) = self.client();
+            let mut origin = POINT::default();
+            let _ = ClientToScreen(self.hwnd, &mut origin);
+            let mut frame = RECT::default();
+            let _ = GetWindowRect(self.hwnd, &mut frame);
+            let (x, y) = (origin.x - frame.left, origin.y - frame.top);
+            let d = (OUTER_R * self.scale).round() as i32 * 2;
+            // The window owns the region once it is set.
+            SetWindowRgn(self.hwnd, Some(CreateRoundRectRgn(x, y, x + cw + 1, y + ch + 1, d, d)), true);
+        }
+    }
+
     fn set_fullscreen(&mut self, on: bool) {
         unsafe {
             if on && self.fullscreen.is_none() {
@@ -2965,10 +2990,35 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 let _ = ScreenToClient(hwnd, &mut pt);
                 let (cw, _) = a.client();
                 let s = a.scale;
-                if !IsZoomed(hwnd).as_bool() && (pt.y as f32) < 5.0 * s {
-                    let edge = (10.0 * s) as i32;
-                    let ht = if pt.x < edge { HTTOPLEFT } else if pt.x > cw - edge { HTTOPRIGHT } else { HTTOP };
-                    return LRESULT(ht as isize);
+                // The window is cut to its own rounded shape, which leaves no
+                // system resize border, so every edge is hit-tested here.
+                if !IsZoomed(hwnd).as_bool() {
+                    let (_, ch) = a.client();
+                    let (e, c) = ((6.0 * s) as i32, (18.0 * s) as i32);
+                    let (l, r, t, b) = (pt.x < e, pt.x >= cw - e, pt.y < e, pt.y >= ch - e);
+                    let (nl, nr, nt, nb) = (pt.x < c, pt.x >= cw - c, pt.y < c, pt.y >= ch - c);
+                    let ht = if (t && nl) || (l && nt) {
+                        HTTOPLEFT
+                    } else if (t && nr) || (r && nt) {
+                        HTTOPRIGHT
+                    } else if (b && nl) || (l && nb) {
+                        HTBOTTOMLEFT
+                    } else if (b && nr) || (r && nb) {
+                        HTBOTTOMRIGHT
+                    } else if t {
+                        HTTOP
+                    } else if b {
+                        HTBOTTOM
+                    } else if l {
+                        HTLEFT
+                    } else if r {
+                        HTRIGHT
+                    } else {
+                        0
+                    };
+                    if ht != 0 {
+                        return LRESULT(ht as isize);
+                    }
                 }
                 let (x, y) = (pt.x as f32 / s, pt.y as f32 / s);
                 if y < TOP && a.hit_at(x, y) == Hit::None {
@@ -2993,6 +3043,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                     if a.side_w != target {
                         a.start_anim();
                     }
+                    a.shape();
                     a.layout();
                     a.repaint();
                 }
