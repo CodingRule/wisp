@@ -1121,14 +1121,20 @@ h2.display {
   .opening b {
     font-size: 0.95rem;
   }
+  /* No room for the word, so the arrows alone mark the control. */
   .shutter-toggle .grip {
-    display: none;
+    left: calc(var(--inset) + var(--window) + 0.3rem);
+    font-size: 0;
+    gap: 0;
+  }
+  .shutter-toggle .grip svg {
+    width: 1.05rem;
   }
   .shutter-toggle {
-    width: 6.25rem;
+    width: 7.1rem;
   }
   .nav {
-    left: 6.4rem;
+    left: 7.2rem;
     right: 0.5rem;
     display: grid;
     grid-template-columns: repeat(2, auto);

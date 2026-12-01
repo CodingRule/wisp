@@ -47,7 +47,7 @@ export const features = [
   },
   {
     title: "A profile per account",
-    text: "Add an email address and it opens in its own sign-in profile, so two accounts on one service never collide. Wisp stores the address and nothing else.",
+    text: "Add an email address and it opens in its own sign-in profile, so two accounts on one service never collide. Wisp keeps the address and its inbox link, and never a password.",
   },
   {
     title: "Bring your things",
