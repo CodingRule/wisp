@@ -16,7 +16,7 @@ Measured on one Windows 11 PC with the release build. Your machine will differ.
 
 | | Wisp |
 |---|---|
-| Program size | 1,606,656 bytes (934,224 zipped) |
+| Program size | 1,628,672 bytes (945,498 zipped), v0.1.4 |
 | Launch to window | 74 to 90 ms warm, 240 ms first run |
 | Memory at rest, one empty tab | 9 to 15 MB, no engine process running |
 | One article open | about 14 MB shell + 226 MB engine |
@@ -29,7 +29,7 @@ The last row is the honest one. Pages render in WebView2, which is Chromium, so 
 - **Tear-off tabs.** Drag a tab out and it becomes its own window without reloading. Carry it over another window's list and it docks back in.
 - **Blocks ads and trackers by default.** Every request is checked by a matcher written in x86-64 assembly against a list that is fetched and cached, not bundled.
 - **Accounts.** Add an email address and it opens in its own isolated sign-in profile, so two accounts on the same service never collide. Wisp stores the address only; passwords never pass through it.
-- **Bookmarks and history**, with address-bar completion.
+- **Bookmarks and history**, with address-bar completion, site icons on tabs, and a downloads button with live progress.
 - **Import** bookmarks and history from Chrome, Edge, Brave, Vivaldi, Opera, Arc and Firefox.
 - **Reading mode**, page translation, folder sync of bookmarks and accounts, and unpacked Chrome extensions.
 
@@ -40,7 +40,7 @@ Press F1 in the app for every shortcut.
 - It runs on Windows 10 and 11 only.
 - Extensions load from a folder. There is no one-click install from the Chrome Web Store, and extensions that need a toolbar button have nowhere to show it.
 - There is no installer, no self-updater and no code signing yet, so Windows may warn you the first time you run it.
-- Tabs show a coloured letter instead of the site's icon.
+- There is no private window, settings page or password-manager screen yet.
 - Translation goes through Google Translate, which is told the address of the page.
 
 ## Build

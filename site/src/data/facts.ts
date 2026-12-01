@@ -6,13 +6,14 @@ export const repo = "https://github.com/CodingRule/wisp";
 export const download = `${repo}/releases/latest/download/wisp.exe`;
 export const releases = `${repo}/releases`;
 
-// Sizes are those of the files in the v0.1.3 release. Kilobytes here are the
+// Sizes are those of the files in the release named here. Kilobytes here are the
 // 1,024-byte kind a floppy is sold in: 1,440 of them make "1.44 MB".
 export const size = {
-  bytes: "1,606,656",
+  version: "0.1.4",
+  bytes: "1,628,672",
   mb: "1.6 MB",
-  zippedBytes: 934224,
-  zippedKb: 912,
+  zippedBytes: 945498,
+  zippedKb: 923,
   floppyKb: 1440,
 };
 
@@ -22,7 +23,7 @@ export type Row = { what: string; wisp: string; search: string; note?: boolean; 
 // and were not measured here; "not published" means the site gives none.
 export const rows: Row[] = [
   { what: "Size on disk", wisp: "1.6 MB", search: "14.9 MB", num: true },
-  { what: "Zipped", wisp: "912 KB", search: "not published", num: true },
+  { what: "Zipped", wisp: "923 KB", search: "not published", num: true },
   { what: "Launch to window", wisp: "74 to 90 ms", search: "not published", num: true },
   { what: "Memory at rest, no page open", wisp: "9 to 15 MB", search: "42 MB", num: true },
   { what: "Engine processes at rest", wisp: "0", search: "1", num: true },
@@ -79,7 +80,7 @@ export const limits = [
     text: "You get one exe. Windows may warn you the first time you run it, and new versions are a fresh download.",
   },
   {
-    title: "Letters, not favicons.",
-    text: "Each tab shows a coloured initial instead of the site's own icon.",
+    title: "Thin where Chrome is thick.",
+    text: "No private window, no settings page, no password manager screen, and address suggestions stop at one completion from your history.",
   },
 ];

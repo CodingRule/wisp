@@ -54,7 +54,8 @@ Honest limits the site must not hide:
 - Pages render in WebView2 (Chromium), so an open page costs Chromium's memory; one article measured about 226 MB in engine processes.
 - Extensions load from a folder; there is no one-click Web Store install and no toolbar popups.
 - No self-updater, no installer, no code signing yet.
-- Tabs show a coloured letter, not the site's favicon.
+- No private window, settings page or password-manager screen; address-bar suggestions are a single inline completion from history.
+- Since v0.1.4 tabs show the site's own icon (a coloured letter until one arrives), a toolbar button shows download progress and opens the engine's download list, and menus are drawn by the shell.
 
 Undecided: release cadence, an installer, a signed build, whether a block list of the project's own replaces the public one it fetches now.
 
@@ -68,8 +69,8 @@ Undecided: release cadence, an installer, a signed build, whether a block list o
 
 Measured on the owner's Windows 11 PC on 2026-12-01 (release build):
 
-- Program size: 1,606,656 bytes (1.6 MB), the `wisp.exe` in the v0.1.3 release built by CI. Local builds differ by a few tens of kilobytes with the toolchain.
-- Zipped: 934,224 bytes, the `wisp-windows-x64.zip` in the same release (PowerShell `Compress-Archive`). That is 912 of the 1,024-byte kilobytes a floppy is sold in, against 1,440 on a 1.44 MB disk (63%). CI fails the build if the zip exceeds 1,474,560 bytes.
+- Program size: 1,628,672 bytes (1.6 MB), the `wisp.exe` in the v0.1.4 release built by CI (v0.1.3 was 1,606,656). Local builds differ by a few tens of kilobytes with the toolchain.
+- Zipped: 945,498 bytes, the `wisp-windows-x64.zip` in the same release (PowerShell `Compress-Archive`). That is 923 of the 1,024-byte kilobytes a floppy is sold in, against 1,440 on a 1.44 MB disk (64%). CI fails the build if the zip exceeds 1,474,560 bytes.
 - Launch to window: 74 to 90 ms over four warm runs; 240 ms on the first run.
 - Memory at rest, one empty tab, 30 s after launch: 8.7 to 14.8 MB private, zero engine processes.
 - One Wikipedia article open: about 14 MB shell plus 226 MB across six engine processes.
