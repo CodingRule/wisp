@@ -17,6 +17,13 @@ const right = features.slice(3);
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <script is:inline>
+      // Motion is opt-in: only with script, only when the visitor has not
+      // asked for less, and never with ?still (used for screenshots).
+      if (!matchMedia("(prefers-reduced-motion: reduce)").matches && !/[?&]still/.test(location.search)) {
+        document.documentElement.classList.add("js");
+      }
+    </script>
     <title>{title}</title>
     <meta name="description" content={description} />
     <meta name="theme-color" content="#1d3fd0" />
@@ -71,12 +78,12 @@ const right = features.slice(3);
 
           <section class="hero">
             <div>
-              <h1 class="display">A whole browser. <em>One floppy.</em></h1>
-              <p class="lede">
+              <h1 class="display" data-in style="--i:0">A whole browser. <em>One floppy.</em></h1>
+              <p class="lede" data-in style="--i:1">
                 Wisp is a Windows browser that weighs {size.mb}, opens in 80 milliseconds and idles on 9 MB. Zipped, it
                 fits on a single 1.44 MB disk.
               </p>
-              <div class="actions">
+              <div class="actions" data-in style="--i:2">
                 <a class="button" href={download}>
                   <span class="cap">
                     <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true">
@@ -89,9 +96,9 @@ const right = features.slice(3);
               </div>
             </div>
 
-            <div class="gauge">
+            <div class="gauge" data-in style="--i:3">
               <span class="note" aria-hidden="true">it fits!</span>
-              <div class="big">{size.zippedKb}<span>KB</span></div>
+              <div class="big"><b data-count={size.zippedKb}>{size.zippedKb}</b><span>KB</span></div>
               <div class="track" role="img" aria-label={`${size.zippedKb} of ${size.floppyKb} kilobytes used`}>
                 <div class="fill" style={`--share:${share}`}></div>
               </div>
@@ -100,7 +107,7 @@ const right = features.slice(3);
           </section>
 
           <section class="numbers" id="numbers">
-            <div class="intro">
+            <div class="intro" data-reveal="rise">
               <h2 class="display">Measured, not claimed.</h2>
               <p>
                 Wisp borrows the engine that is already inside Windows, the way Search borrows the one inside macOS. So
@@ -118,8 +125,8 @@ const right = features.slice(3);
               </thead>
               <tbody>
                 {
-                  rows.map((r) => (
-                    <tr class={r.note ? "honest" : undefined}>
+                  rows.map((r, i) => (
+                    <tr class={r.note ? "honest" : undefined} data-reveal="row" style={`--i:${i}`}>
                       <th scope="row">{r.what}</th>
                       <td class="us figures" data-who="Wisp">
                         {r.wisp}
@@ -133,7 +140,7 @@ const right = features.slice(3);
               </tbody>
             </table>
 
-            <div class="method">
+            <div class="method" data-reveal="rise">
               <p>
                 <strong>How Wisp was measured.</strong> Release build, one Windows 11 PC, 1 December 2026. Launch is process
                 start to a window on screen, over four warm runs; the first run took 240 ms. Memory is private bytes 30
@@ -162,14 +169,14 @@ const right = features.slice(3);
 
     <section class="steel" aria-labelledby="look">
       <div class="wrap">
-        <div class="head">
+        <div class="head" data-reveal="rise">
           <h2 class="display" id="look">This is all of it.</h2>
           <p>
             No ribbon, no toolbar rows, no start page full of news. Tabs on the left, the address in a pill, the page in
             the rest. Every shape is a pill or a circle, and everything that changes, moves.
           </p>
         </div>
-        <figure>
+        <figure data-reveal="frame">
           <div class="shot">
             <img
               src={shot.src}
@@ -187,17 +194,17 @@ const right = features.slice(3);
 
     <section class="back" id="features" aria-labelledby="on-disk">
       <div class="wrap">
-        <h2 class="display" id="on-disk">What is on the disk.</h2>
+        <h2 class="display" id="on-disk" data-reveal="rise">What is on the disk.</h2>
         <div class="pinned">
           {
-            left.map((f) => (
-              <article class="pin left">
+            left.map((f, i) => (
+              <article class="pin left" data-reveal="pin" style={`--i:${i}`}>
                 <h3>{f.title}</h3>
                 <p>{f.text}</p>
               </article>
             ))
           }
-          <svg class="hub" viewBox="0 0 200 200" aria-hidden="true">
+          <svg class="hub" viewBox="0 0 200 200" aria-hidden="true" data-reveal="hub">
             <circle cx="100" cy="100" r="98" fill="currentColor"></circle>
             <circle cx="100" cy="100" r="80" fill="none" stroke="#8d95a1" stroke-width="3"></circle>
             <g class="rotor">
@@ -207,8 +214,8 @@ const right = features.slice(3);
             </g>
           </svg>
           {
-            right.map((f) => (
-              <article class="pin right">
+            right.map((f, i) => (
+              <article class="pin right" data-reveal="pin" style={`--i:${i}`}>
                 <h3>{f.title}</h3>
                 <p>{f.text}</p>
               </article>
@@ -216,7 +223,7 @@ const right = features.slice(3);
           }
         </div>
         <ul class="extras" aria-label="Also on the disk">
-          {extras.map((e) => <li>{e}</li>)}
+          {extras.map((e, i) => <li data-reveal="rise" style={`--i:${i}`}>{e}</li>)}
         </ul>
       </div>
     </section>
@@ -224,16 +231,16 @@ const right = features.slice(3);
     <section class="limits" id="limits" aria-labelledby="wont">
       <div class="wrap">
         <div class="head">
-          <div>
+          <div data-reveal="rise">
             <h2 class="display" id="wont">What it does not do.</h2>
             <p>A small browser is small because of what it leaves out. Here is the list, before you find it yourself.</p>
           </div>
-          <div class="switch" aria-hidden="true"><i></i></div>
+          <div class="switch" aria-hidden="true" data-reveal="switch"><i></i></div>
         </div>
         <ul class="limit-list">
           {
-            limits.map((l) => (
-              <li>
+            limits.map((l, i) => (
+              <li data-reveal="rise" style={`--i:${i}`}>
                 <h3>{l.title}</h3>
                 <p>{l.text}</p>
               </li>
@@ -246,10 +253,10 @@ const right = features.slice(3);
     <footer class="insert">
       <div class="wrap">
         <div class="close">
-          <svg class="big-arrow" viewBox="0 0 48 44" aria-hidden="true">
+          <svg class="big-arrow" viewBox="0 0 48 44" aria-hidden="true" data-reveal="arrow">
             <path d="M24 2 46 26H33v16H15V26H2Z" fill="currentColor"></path>
           </svg>
-          <div>
+          <div data-reveal="rise" style="--i:1">
             <h2 class="display">Insert disk.</h2>
             <p>
               One file, {size.mb}. Nothing to install and no account to make: run it, and the browser is open before you
@@ -293,8 +300,40 @@ const right = features.slice(3);
           toggle.setAttribute("aria-pressed", String(open));
         };
         toggle.addEventListener("click", () => set(!shutter.classList.contains("is-open")));
-        if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
-          setTimeout(() => set(true), 380);
+        const calm = !document.documentElement.classList.contains("js");
+        if (!calm) setTimeout(() => set(true), 380);
+
+        // Everything below the first screen waits, part-visible, until seen.
+        const waiting = document.querySelectorAll("[data-reveal]");
+        if (calm || !("IntersectionObserver" in window)) {
+          waiting.forEach((el) => el.classList.add("is-in"));
+        } else {
+          const seen = new IntersectionObserver(
+            (entries) => {
+              for (const e of entries) {
+                if (e.isIntersecting) {
+                  e.target.classList.add("is-in");
+                  seen.unobserve(e.target);
+                }
+              }
+            },
+            { rootMargin: "0px 0px -12% 0px", threshold: 0.08 },
+          );
+          waiting.forEach((el) => seen.observe(el));
+        }
+
+        // The gauge counts up to its figure on the same clock as its bar.
+        const count = document.querySelector("[data-count]");
+        if (count && !calm) {
+          const end = Number(count.dataset.count);
+          const t0 = performance.now() + 420;
+          const run = (t) => {
+            const p = Math.min(Math.max((t - t0) / 1260, 0), 1);
+            count.textContent = String(Math.round(end * (1 - Math.pow(2, -10 * p)) / (1 - Math.pow(2, -10))));
+            if (p < 1) requestAnimationFrame(run);
+          };
+          count.textContent = "0";
+          requestAnimationFrame(run);
         }
       })();
     </script>

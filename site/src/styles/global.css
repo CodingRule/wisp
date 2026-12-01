@@ -52,9 +52,13 @@
   --mono: "Martian Mono", ui-monospace, Consolas, monospace;
   --hand: "Covered By Your Grace", cursive;
 
-  /* One clock: the shutter's slide. Everything else borrows it. */
-  --slide: 620ms;
+  /* One clock: the shutter's slide. Everything else borrows it, in halves
+     and doubles, on the same long ease-out, so the page moves as one thing. */
+  --slide: 900ms;
   --ease: cubic-bezier(0.16, 1, 0.3, 1);
+  --inout: cubic-bezier(0.65, 0, 0.35, 1);
+  --quick: calc(var(--slide) / 2.5);
+  --step: 70ms;
 
   --gutter: clamp(1rem, 4vw, 3.5rem);
   --wide: 76rem;
@@ -202,8 +206,8 @@ h2.display {
   letter-spacing: -0.01em;
   text-decoration: none;
   transition:
-    background-color 160ms var(--ease),
-    transform 160ms var(--ease);
+    background-color var(--quick) var(--ease),
+    transform var(--quick) var(--ease);
 }
 /* The arrow sits in a circle centred on the pill's left end cap. */
 .button .cap {
@@ -214,7 +218,7 @@ h2.display {
   border-radius: 50%;
   background: var(--yellow);
   color: var(--ink);
-  transition: transform 260ms var(--ease);
+  transition: transform calc(var(--slide) / 2) var(--ease);
 }
 .button:hover {
   background: var(--cobalt);
@@ -381,7 +385,7 @@ h2.display {
   border-radius: 999px;
   color: var(--ink);
   text-decoration: none;
-  transition: background-color 160ms var(--ease);
+  transition: background-color var(--quick) var(--ease);
 }
 .nav a:hover {
   background: var(--paper);
@@ -470,6 +474,9 @@ h2.display {
   letter-spacing: -0.04em;
   color: var(--red);
   white-space: nowrap;
+}
+.gauge .big b {
+  font-weight: inherit;
 }
 .gauge .big span {
   font-size: 0.42em;
@@ -775,6 +782,9 @@ h2.display {
   background: var(--ink);
   padding: 0.55rem;
 }
+.switch {
+  overflow: hidden;
+}
 .switch i {
   display: block;
   height: 46%;
@@ -852,17 +862,132 @@ h2.display {
   gap: 0.25rem 1.4rem;
 }
 
-/* ---- motion: one authored moment, one clock -------------------------------- */
+/* ---- motion ------------------------------------------------------------------
+   The page rests fully visible. Motion is added on top, only when script is
+   running and the visitor has not asked for less of it. Nothing pops: every
+   entrance starts part-visible and settles on the shutter's long ease-out,
+   each kind of thing arriving the way that thing would. */
 
 @media (prefers-reduced-motion: no-preference) {
+  /* Arrival: the label rises under the shutter as it slides, and what is
+     written on it follows a beat at a time. */
+  .js .label {
+    animation: settle calc(var(--slide) * 1.25) var(--ease) both;
+  }
+  .js .hero [data-in] {
+    animation: rise var(--slide) var(--ease) both;
+    animation-delay: calc(140ms + var(--i, 0) * var(--step));
+  }
+  .js .brand,
+  .js .arrow {
+    animation: rise var(--slide) var(--ease) both;
+  }
+  @keyframes settle {
+    from {
+      opacity: 0.5;
+      transform: translateY(22px) scale(0.988);
+    }
+  }
+  @keyframes rise {
+    from {
+      opacity: 0.3;
+      transform: translateY(12px);
+    }
+  }
+
   .fill {
-    animation: fill var(--slide) var(--ease) 380ms backwards;
+    animation: fill calc(var(--slide) * 1.4) var(--ease) 420ms backwards;
   }
   @keyframes fill {
     from {
       transform: scaleX(0);
     }
   }
+
+  /* Ambient: the insert arrows nudge the way you would push a disk in. */
+  .arrow path,
+  .big-arrow path {
+    animation: nudge 3.2s var(--inout) infinite;
+  }
+  @keyframes nudge {
+    0%,
+    58%,
+    100% {
+      transform: translateY(0);
+    }
+    74% {
+      transform: translateY(-3px);
+    }
+    88% {
+      transform: translateY(0.6px);
+    }
+  }
+
+  /* On scroll. Each part waits part-visible, then settles when it is seen. */
+  .js [data-reveal] {
+    transition:
+      opacity var(--slide) var(--ease),
+      transform var(--slide) var(--ease),
+      clip-path var(--slide) var(--ease);
+    transition-delay: calc(var(--i, 0) * var(--step));
+  }
+  .js [data-reveal="rise"]:not(.is-in) {
+    opacity: 0.3;
+    transform: translateY(16px);
+  }
+  /* Table rows are written onto the label, left to right. */
+  .js [data-reveal="row"]:not(.is-in) {
+    opacity: 0.25;
+    transform: translateX(-10px);
+  }
+  /* The screenshot comes forward, as a window does. */
+  .js [data-reveal="frame"]:not(.is-in) {
+    opacity: 0.5;
+    transform: translateY(26px) scale(0.975);
+  }
+  /* Feature notes slide out from the hub they are pinned to. */
+  .js .pin.left[data-reveal]:not(.is-in) {
+    opacity: 0.25;
+    transform: translateX(22px);
+  }
+  .js .pin.right[data-reveal]:not(.is-in) {
+    opacity: 0.25;
+    transform: translateX(-22px);
+  }
+  .js .pin::before {
+    transition: transform var(--slide) var(--ease);
+    transition-delay: calc(var(--i, 0) * var(--step) + 120ms);
+  }
+  .js .pin.left::before {
+    transform-origin: left center;
+  }
+  .js .pin.right::before {
+    transform-origin: right center;
+  }
+  .js .pin[data-reveal]:not(.is-in)::before {
+    transform: scaleX(0);
+  }
+  .js .hub[data-reveal]:not(.is-in) {
+    opacity: 0.4;
+    transform: scale(0.92);
+  }
+  /* The write-protect tab slides shut. */
+  .switch i {
+    transition: transform calc(var(--slide) * 1.1) var(--ease) 200ms;
+  }
+  .js .switch[data-reveal]:not(.is-in) i {
+    transform: translateY(105%);
+  }
+  .js .switch[data-reveal]:not(.is-in) {
+    opacity: 1;
+    transform: none;
+  }
+  /* The closing arrow pushes up into place. */
+  .js .big-arrow[data-reveal]:not(.is-in) {
+    opacity: 0.4;
+    transform: translateY(40px);
+  }
+
   @supports (animation-timeline: view()) {
     .hub .rotor {
       transform-origin: 50% 50%;
