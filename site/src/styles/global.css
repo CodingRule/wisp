@@ -656,10 +656,12 @@ h2.display {
   max-width: 34rem;
   color: #2a2d36;
 }
+/* The capture is 1600 by 1000 with the window's own 26 px corners, so the
+   frame is rounded by the same fraction of each side and nothing shows
+   outside the window's shape. */
 .shot {
-  border-radius: 0.75rem;
+  border-radius: 1.625% / 2.6%;
   overflow: hidden;
-  background: #1b1c20;
 }
 .shot img {
   width: 100%;
