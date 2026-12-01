@@ -117,13 +117,24 @@ unsafe fn formats(dw: &IDWriteFactory, s: f32) -> Result<Formats> {
 
 impl Gfx {
     pub fn new(s: f32) -> Result<Self> {
+        Self::with_alpha(s, false)
+    }
+
+    /// A drawing surface that keeps per-pixel transparency, for windows whose
+    /// shape and shadow are drawn rather than cut. Text is greyscale
+    /// antialiased there, since sub-pixel text needs an opaque ground.
+    pub fn layered(s: f32) -> Result<Self> {
+        Self::with_alpha(s, true)
+    }
+
+    fn with_alpha(s: f32, alpha: bool) -> Result<Self> {
         unsafe {
             let d2d: ID2D1Factory = D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None)?;
             let props = D2D1_RENDER_TARGET_PROPERTIES {
                 r#type: D2D1_RENDER_TARGET_TYPE_SOFTWARE,
                 pixelFormat: D2D1_PIXEL_FORMAT {
                     format: DXGI_FORMAT_B8G8R8A8_UNORM,
-                    alphaMode: D2D1_ALPHA_MODE_IGNORE,
+                    alphaMode: if alpha { D2D1_ALPHA_MODE_PREMULTIPLIED } else { D2D1_ALPHA_MODE_IGNORE },
                 },
                 dpiX: 96.0,
                 dpiY: 96.0,
@@ -131,6 +142,9 @@ impl Gfx {
                 minLevel: D2D1_FEATURE_LEVEL_DEFAULT,
             };
             let rt = d2d.CreateDCRenderTarget(&props)?;
+            if alpha {
+                rt.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
+            }
             let brush = rt.CreateSolidColorBrush(&color(0, 1.0), None)?;
             let dw: IDWriteFactory = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)?;
             let f = formats(&dw, s)?;
@@ -160,6 +174,19 @@ impl Gfx {
             self.rt.BeginDraw();
             self.rt.SetTransform(&Matrix3x2::translation(-rc.left as f32, -rc.top as f32));
             self.rt.Clear(Some(&color(clear, 1.0)));
+            true
+        }
+    }
+
+    /// Like `begin`, but starts from fully transparent.
+    pub fn begin_clear(&self, hdc: HDC, rc: &RECT) -> bool {
+        unsafe {
+            if rc.right <= rc.left || rc.bottom <= rc.top || self.rt.BindDC(hdc, rc).is_err() {
+                return false;
+            }
+            self.rt.BeginDraw();
+            self.rt.SetTransform(&Matrix3x2::translation(-rc.left as f32, -rc.top as f32));
+            self.rt.Clear(Some(&color(0, 0.0)));
             true
         }
     }

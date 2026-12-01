@@ -7,6 +7,7 @@
 mod asm;
 mod gfx;
 mod menu;
+mod soft;
 mod store;
 mod web;
 
@@ -345,6 +346,13 @@ pub struct Win {
     closing: Option<(u32, u32)>,
     /// Site icons as bitmaps for this window's own drawing surface.
     icon_bmps: Vec<(String, windows::Win32::Graphics::Direct2D::ID2D1Bitmap)>,
+    /// The soft outline and shadow behind the window, and what it last drew.
+    halo: HWND,
+    halo_key: (i32, i32, u32),
+    /// Smooth corner caps over the pages: four for each of two panes.
+    caps: [HWND; 8],
+    cap_keys: [(i32, i32, u32, u32); 8],
+    tint_moving: bool,
 }
 
 static APP: AtomicPtr<App> = AtomicPtr::new(null_mut());
@@ -1034,6 +1042,14 @@ fn create_window(w: Box<Win>, place: Option<(RECT, bool)>, at: Option<RECT>) -> 
         w.set_cue("Search or enter address");
         w.make_font();
         w.apply_theme();
+        if std::env::var_os("WISP_NO_HALO").is_none() {
+            w.halo = soft::new_halo(a.hinst);
+        }
+        if std::env::var_os("WISP_NO_CAPS").is_none() {
+            for cap in &mut w.caps {
+                *cap = soft::new_cap(hwnd, a.hinst);
+            }
+        }
 
         let mut show = SW_SHOWNORMAL;
         if let Some((rc, max)) = place {
@@ -1103,6 +1119,11 @@ impl Win {
             split_t: 0.0,
             closing: None,
             icon_bmps: Vec::new(),
+            halo: HWND::default(),
+            halo_key: (0, 0, 0),
+            caps: [HWND::default(); 8],
+            cap_keys: [(0, 0, 0, 0); 8],
+            tint_moving: false,
         })
     }
 
@@ -1716,6 +1737,17 @@ impl Win {
         let panes = self.panes();
         let radius = if full { 0 } else { (PANE_R * s).round() as i32 };
         let t0 = now();
+        // An empty tab gets a pane too: a plain card with nothing loaded in
+        // it, so the corner caps always have a page underneath them.
+        let (hwnd, hinst) = (self.hwnd, app().hinst);
+        for t in &mut self.tabs {
+            if t.pane.is_invalid() && panes.iter().any(|p| p.0 == t.id) {
+                t.pane = unsafe {
+                    CreateWindowExW(WINDOW_EX_STYLE(0), w!("WispPane"), PCWSTR::null(), WS_CHILD | WS_CLIPCHILDREN, 0, 0, 8, 8, Some(hwnd), None, Some(hinst), None)
+                        .unwrap_or_default()
+                };
+            }
+        }
         let mut ops = Vec::new();
         for t in &mut self.tabs {
             if t.pane.is_invalid() {
@@ -1748,13 +1780,6 @@ impl Win {
                         let (w, h) = (r.right - r.left, r.bottom - r.top);
                         let _ = SetWindowPos(pane, Some(HWND_TOP), r.left, r.top, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
                         if reshape {
-                            // The pane owns the region once it is set.
-                            let rgn = if radius > 0 {
-                                CreateRoundRectRgn(0, 0, w + 1, h + 1, radius * 2, radius * 2)
-                            } else {
-                                HRGN::default()
-                            };
-                            SetWindowRgn(pane, Some(rgn), true);
                             if let Some(c) = &ctrl {
                                 let _ = c.SetBounds(RECT { left: 0, top: 0, right: w, bottom: h });
                             }
@@ -1776,6 +1801,8 @@ impl Win {
                 }
             }
         }
+        let _ = radius;
+        self.caps_sync();
     }
 
     /// Really hide the pages that were left up during a tab switch.
@@ -1853,24 +1880,19 @@ impl Win {
             let old_pen = SelectObject(hdc, GetStockObject(NULL_PEN));
             SetBkMode(hdc, TRANSPARENT);
             SetTextColor(hdc, cref(p.dim));
-            let d = (PANE_R * self.scale).round() as i32 * 2;
             for (id, rc) in self.panes() {
                 if self.split.is_some() && self.active() == Some(id) {
                     // A ring around the focused half, concentric with the pane.
                     // Cut from the same kind of region as the pane itself, so
                     // the two corner arcs share one centre to the pixel.
                     let i = (2.0 * self.scale).round() as i32;
-                    let rgn = CreateRoundRectRgn(rc.left - i, rc.top - i, rc.right + i + 1, rc.bottom + i + 1, d + 2 * i, d + 2 * i);
-                    let _ = FillRgn(hdc, rgn, ring);
-                    let _ = DeleteObject(rgn.into());
+                    FillRect(hdc, &RECT { left: rc.left - i, top: rc.top - i, right: rc.right + i, bottom: rc.bottom + i }, ring);
                 }
                 let Some(t) = self.tabr(id) else { continue };
                 if !t.pane.is_invalid() {
                     continue;
                 }
-                let rgn = CreateRoundRectRgn(rc.left, rc.top, rc.right + 1, rc.bottom + 1, d, d);
-                let _ = FillRgn(hdc, rgn, card);
-                let _ = DeleteObject(rgn.into());
+                FillRect(hdc, &rc, card);
                 let mut text: Vec<u16> = "New tab  \u{00B7}  type a search or an address".encode_utf16().collect();
                 let mut r = rc;
                 DrawTextW(hdc, &mut text, &mut r, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
@@ -2340,7 +2362,7 @@ impl Win {
 
     /// The shell's own popup menu at the pointer; returns the chosen id, or 0.
     unsafe fn menu(&self, items: &[(usize, String)]) -> usize {
-        menu::popup(self.hwnd, self.scale, self.chrome(), self.accent(), items, None)
+        menu::popup(self.scale, self.chrome(), self.accent(), items, None)
     }
 
     fn context(&mut self, h: Hit) {
@@ -2638,7 +2660,7 @@ impl Win {
         unsafe {
             let _ = ClientToScreen(self.hwnd, &mut at);
         }
-        match menu::popup(self.hwnd, self.scale, self.chrome(), self.accent(), &items, Some(at)) {
+        match menu::popup(self.scale, self.chrome(), self.accent(), &items, Some(at)) {
             1 => self.run(CMD_BOOKMARK, 0),
             2 => self.run(CMD_BOOKMARKS, 0),
             3 => self.run(CMD_HISTORY, 0),
@@ -2893,6 +2915,8 @@ impl Win {
 
     /// Cut the window to a rounded shape whose corners share a centre with
     /// the page's. Windows fixes its own corners at 8 px, too tight for that.
+    /// The cut is one pixel inside the true outline: a region is a hard mask,
+    /// so the visible, antialiased edge is drawn by the halo behind instead.
     /// Maximised and full-screen windows are left square.
     fn shape(&self) {
         unsafe {
@@ -2906,9 +2930,83 @@ impl Win {
             let mut frame = RECT::default();
             let _ = GetWindowRect(self.hwnd, &mut frame);
             let (x, y) = (origin.x - frame.left, origin.y - frame.top);
-            let d = (OUTER_R * self.scale).round() as i32 * 2;
+            let d = ((OUTER_R * self.scale).round() as i32 - 1) * 2;
             // The window owns the region once it is set.
-            SetWindowRgn(self.hwnd, Some(CreateRoundRectRgn(x, y, x + cw + 1, y + ch + 1, d, d)), true);
+            SetWindowRgn(self.hwnd, Some(CreateRoundRectRgn(x + 1, y + 1, x + cw, y + ch, d, d)), true);
+        }
+    }
+
+    /// Keep the halo directly behind the window, the same shape, a margin
+    /// larger. It is redrawn only when the size or the chrome colour changes.
+    fn halo_sync(&mut self) {
+        unsafe {
+            if self.halo.is_invalid() {
+                return;
+            }
+            let plain = self.fullscreen.is_some()
+                || IsZoomed(self.hwnd).as_bool()
+                || IsIconic(self.hwnd).as_bool()
+                || !IsWindowVisible(self.hwnd).as_bool();
+            if plain {
+                let _ = ShowWindow(self.halo, SW_HIDE);
+                return;
+            }
+            let (cw, ch) = self.client();
+            let mut origin = POINT::default();
+            let _ = ClientToScreen(self.hwnd, &mut origin);
+            let m = (44.0 * self.scale).round() as i32;
+            let bg = self.chrome().bg;
+            let key = (cw, ch, bg);
+            if key != self.halo_key && cw > 0 && ch > 0 {
+                self.halo_key = key;
+                let dark = app().pal.bg == DARK.bg;
+                let px = soft::halo(cw as usize, ch as usize, m as usize, (OUTER_R * self.scale).round(), bg, if dark { 0.42 } else { 0.24 });
+                soft::present(self.halo, cw + 2 * m, ch + 2 * m, &px);
+            }
+            let _ = SetWindowPos(
+                self.halo,
+                Some(self.hwnd),
+                origin.x - m,
+                origin.y - m,
+                0,
+                0,
+                SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW | SWP_NOOWNERZORDER,
+            );
+        }
+    }
+
+    /// Lay the smooth corner caps over each visible page. A page is a square
+    /// child window; the caps are what round it.
+    fn caps_sync(&mut self) {
+        unsafe {
+            let panes = if self.fullscreen.is_some() { Vec::new() } else { self.panes() };
+            let bg = self.chrome().bg;
+            let r = (PANE_R * self.scale).round() as i32;
+            let ring = (2.0 * self.scale).round() as i32;
+            for slot in 0..2 {
+                let pane = panes.get(slot);
+                for which in 0..4 {
+                    let n = slot * 4 + which;
+                    let cap = self.caps[n];
+                    let Some((id, rc)) = pane else {
+                        let _ = ShowWindow(cap, SW_HIDE);
+                        continue;
+                    };
+                    // The focused half of a split wears a ring in the space colour.
+                    let ringed = self.split.is_some() && self.active() == Some(*id);
+                    let i = if ringed { ring } else { 0 };
+                    let size = r + i;
+                    let key = (size, i, bg, if ringed { self.accent() } else { bg });
+                    if key != self.cap_keys[n] {
+                        self.cap_keys[n] = key;
+                        let px = soft::cap(size as usize, r as f32, i as f32, bg, key.3, which);
+                        soft::present(cap, size, size, &px);
+                    }
+                    let x = if which & 1 == 0 { rc.left - i } else { rc.right + i - size };
+                    let y = if which & 2 == 0 { rc.top - i } else { rc.bottom + i - size };
+                    let _ = SetWindowPos(cap, Some(HWND_TOP), x, y, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+                }
+            }
         }
     }
 
@@ -2989,14 +3087,25 @@ impl Win {
 
         // The space colour cross-fades.
         let want = rgb3(self.accent_to());
+        let mut tinting = false;
         for (c, w) in self.tint.iter_mut().zip(want) {
             if (*c - w).abs() > 0.6 {
                 *c += (w - *c) * k * 0.7;
                 busy = true;
+                tinting = true;
             } else {
                 *c = w;
             }
         }
+        // The corner caps are tiny, so they follow the colour every frame;
+        // the halo is window-sized, so it is redrawn once the colour lands.
+        if tinting {
+            self.caps_sync();
+        } else if self.tint_moving {
+            self.caps_sync();
+            self.halo_sync();
+        }
+        self.tint_moving = tinting;
 
         // The split view slides open and shut.
         let open = if self.split.is_some() { 1.0 } else { 0.0 };
@@ -3097,9 +3206,21 @@ unsafe extern "system" fn pane_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
         if msg == WM_ERASEBKGND {
             let mut r = RECT::default();
             let _ = GetClientRect(hwnd, &mut r);
+            let hdc = HDC(wp.0 as *mut c_void);
             let b = CreateSolidBrush(cref(app().pal.card));
-            FillRect(HDC(wp.0 as *mut c_void), &r, b);
+            FillRect(hdc, &r, b);
             let _ = DeleteObject(b.into());
+            // With no page inside it, the pane is an empty tab: say so.
+            let empty = GetWindow(hwnd, GW_CHILD).map(|c| c.is_invalid()).unwrap_or(true);
+            let owner = GetParent(hwnd).unwrap_or_default();
+            if empty && let Some(win) = wins().find(|w| w.hwnd == owner) {
+                let old = SelectObject(hdc, win.edit_font.into());
+                SetBkMode(hdc, TRANSPARENT);
+                SetTextColor(hdc, cref(app().pal.dim));
+                let mut text: Vec<u16> = "New tab  \u{00B7}  type a search or an address".encode_utf16().collect();
+                DrawTextW(hdc, &mut text, &mut r, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+                SelectObject(hdc, old);
+            }
             return LRESULT(1);
         }
         DefWindowProcW(hwnd, msg, wp, lp)
@@ -3216,6 +3337,10 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                     let _ = c.NotifyParentWindowPositionChanged();
                 }
             }
+            WM_WINDOWPOSCHANGED => {
+                // Moved, resized, shown, hidden or re-stacked: the halo follows.
+                a.halo_sync();
+            }
             WM_EXITSIZEMOVE => {
                 if a.torn {
                     a.torn = false;
@@ -3236,6 +3361,8 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             WM_SETTINGCHANGE => {
                 app().pal = if system_dark() { DARK } else { LIGHT };
                 a.apply_theme();
+                a.caps_sync();
+                a.halo_sync();
             }
             WM_SETFOCUS => {
                 if let Some(c) = a.active().and_then(|id| a.tabr(id)).and_then(|t| t.ctrl.clone()) {
@@ -3387,6 +3514,9 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 return LRESULT(0);
             }
             WM_NCDESTROY => {
+                if !a.halo.is_invalid() {
+                    let _ = DestroyWindow(a.halo);
+                }
                 SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
                 let all = &mut app().wins;
                 all.retain(|p| *p != ptr);
@@ -3424,6 +3554,7 @@ fn main() {
             ..Default::default()
         });
         menu::register(a.hinst);
+        soft::register(a.hinst);
         RegisterClassExW(&WNDCLASSEXW {
             cbSize: size_of::<WNDCLASSEXW>() as u32,
             lpfnWndProc: Some(pane_proc),
