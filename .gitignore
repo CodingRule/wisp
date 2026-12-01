@@ -1,0 +1,8 @@
+/target
+/site/node_modules
+/site/dist
+/site/.astro
+
+# Design-skill working material; the product and design records are committed.
+/.impeccable/decision
+/.impeccable/config.local.json

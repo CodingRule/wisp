@@ -1,0 +1,49 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+    paths-ignore: ["site/**", "**.md"]
+  pull_request:
+    paths-ignore: ["site/**", "**.md"]
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Test
+        run: cargo test --locked
+      - name: Build
+        run: cargo build --release --locked
+      - name: Report size
+        shell: pwsh
+        run: |
+          $exe = Get-Item target/release/wisp.exe
+          Compress-Archive -Path $exe -DestinationPath wisp-windows-x64.zip
+          $zip = Get-Item wisp-windows-x64.zip
+          "wisp.exe: $($exe.Length) bytes; zipped: $($zip.Length) bytes" | Tee-Object -FilePath $env:GITHUB_STEP_SUMMARY
+          # The whole point of the project: fail if it stops fitting on a floppy.
+          if ($zip.Length -gt 1474560) { throw "zip is larger than a 1.44 MB floppy" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wisp-windows-x64
+          path: |
+            target/release/wisp.exe
+            wisp-windows-x64.zip
+      - name: Publish release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          Copy-Item target/release/wisp.exe wisp.exe
+          gh release create $env:GITHUB_REF_NAME wisp.exe wisp-windows-x64.zip --title "Wisp $env:GITHUB_REF_NAME" --generate-notes
