@@ -6,6 +6,8 @@ A web browser for Windows that is 1.6 MB.
 
 There is nothing to install: download the file and run it. It is not code-signed yet, so Windows may show a warning the first time.
 
+![The Wisp window showing its own website: tabs and accounts down the left, a rounded address bar, the page beside them](site/src/assets/wisp-window.png)
+
 Wisp is a native shell, written in Rust with an assembly ad-block matcher, around the WebView2 engine that Windows already ships. It bundles no engine of its own, which is why it is small, and it draws its own interface, which is why it opens at once.
 
 ## Numbers
