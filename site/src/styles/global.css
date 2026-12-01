@@ -340,6 +340,8 @@ h2.display {
 .shutter {
   position: absolute;
   inset: 0 var(--travel) 0 0;
+}
+.js .shutter {
   transition: transform var(--slide) var(--ease);
 }
 .shutter.is-open {
@@ -895,7 +897,7 @@ h2.display {
     }
   }
 
-  .fill {
+  .js .fill {
     animation: fill calc(var(--slide) * 1.4) var(--ease) 420ms backwards;
   }
   @keyframes fill {
@@ -905,8 +907,8 @@ h2.display {
   }
 
   /* Ambient: the insert arrows nudge the way you would push a disk in. */
-  .arrow path,
-  .big-arrow path {
+  .js .arrow path,
+  .js .big-arrow path {
     animation: nudge 3.2s var(--inout) infinite;
   }
   @keyframes nudge {
@@ -972,7 +974,7 @@ h2.display {
     transform: scale(0.92);
   }
   /* The write-protect tab slides shut. */
-  .switch i {
+  .js .switch i {
     transition: transform calc(var(--slide) * 1.1) var(--ease) 200ms;
   }
   .js .switch[data-reveal]:not(.is-in) i {
@@ -989,7 +991,7 @@ h2.display {
   }
 
   @supports (animation-timeline: view()) {
-    .hub .rotor {
+    .js .hub .rotor {
       transform-origin: 50% 50%;
       transform-box: fill-box;
       animation: turn linear both;

@@ -19,10 +19,14 @@ const right = features.slice(3);
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <script is:inline>
       // Motion is opt-in: only with script, only when the visitor has not
-      // asked for less, and never with ?still (used for screenshots).
-      if (!matchMedia("(prefers-reduced-motion: reduce)").matches && !/[?&]still/.test(location.search)) {
-        document.documentElement.classList.add("js");
-      }
+      // asked for less, and never for an automated browser or a "still" link,
+      // so screenshots and crawlers always get the settled page.
+      (() => {
+        const where = location.search + location.hash;
+        const still = navigator.webdriver || /still/.test(where) || matchMedia("(prefers-reduced-motion: reduce)").matches;
+        if (!still) document.documentElement.classList.add("js");
+        if (/shutter-open/.test(where)) document.documentElement.classList.add("shutter-open");
+      })();
     </script>
     <title>{title}</title>
     <meta name="description" content={description} />
@@ -301,6 +305,7 @@ const right = features.slice(3);
         };
         toggle.addEventListener("click", () => set(!shutter.classList.contains("is-open")));
         const calm = !document.documentElement.classList.contains("js");
+        if (document.documentElement.classList.contains("shutter-open")) set(true);
         if (!calm) setTimeout(() => set(true), 380);
 
         // Everything below the first screen waits, part-visible, until seen.

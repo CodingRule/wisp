@@ -233,7 +233,7 @@ struct RowAnim {
 }
 
 /// Time constant of every easing in the shell, in seconds.
-const EASE: f32 = 0.075;
+const EASE: f32 = 0.1;
 
 /// State shared by every window.
 pub struct App {
@@ -302,6 +302,17 @@ pub struct Win {
     /// Tabs switched away from, kept on screen for a moment so the page
     /// taking over never shows a blank frame.
     pending_hide: Vec<u32>,
+    /// Hover highlights fade in and out instead of switching.
+    fades: Vec<(Hit, f32)>,
+    /// The selection pill glides between rows: where it is, and where to.
+    sel: Option<f32>,
+    sel_to: Option<f32>,
+    /// The space colour the chrome is tinted with, eased when spaces change.
+    tint: [f32; 3],
+    /// How far the split view has slid open, 0 to 1.
+    split_t: f32,
+    /// A split on its way shut; its panes stay up until the slide ends.
+    closing: Option<(u32, u32)>,
 }
 
 static APP: AtomicPtr<App> = AtomicPtr::new(null_mut());
@@ -380,6 +391,20 @@ pub fn key_cmd(vk: u32) -> Option<(usize, isize)> {
         (false, false, false, VK_F1) | (true, false, false, VK_OEM_2) => (CMD_HELP, 0),
         _ => return None,
     })
+}
+
+fn rgb3(c: u32) -> [f32; 3] {
+    [((c >> 16) & 255) as f32, ((c >> 8) & 255) as f32, (c & 255) as f32]
+}
+
+fn pack(c: [f32; 3]) -> u32 {
+    ((c[0].round() as u32) << 16) | ((c[1].round() as u32) << 8) | c[2].round() as u32
+}
+
+/// `a` moved a fraction `t` of the way towards `b`.
+fn mix(a: u32, b: u32, t: f32) -> u32 {
+    let (a, b) = (rgb3(a), rgb3(b));
+    pack([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t])
 }
 
 fn hsl(h: f32, s: f32, l: f32) -> u32 {
@@ -968,6 +993,12 @@ impl Win {
             typed_len: 0,
             completing: false,
             pending_hide: Vec::new(),
+            fades: Vec::new(),
+            sel: None,
+            sel_to: None,
+            tint: rgb3(ACCENTS[color % MAX_SPACES]),
+            split_t: 0.0,
+            closing: None,
         })
     }
 
@@ -1010,8 +1041,30 @@ impl Win {
         self.tabs.iter().filter(|t| t.space == self.cur).map(|t| t.id).collect()
     }
 
+    /// The space colour as currently shown, mid-fade if the space just changed.
     pub fn accent(&self) -> u32 {
+        pack(self.tint)
+    }
+
+    fn accent_to(&self) -> u32 {
         ACCENTS[self.spaces[self.cur].color % MAX_SPACES]
+    }
+
+    /// The shell's colours with a little of the space colour washed in, so
+    /// each space feels like its own room.
+    fn chrome(&self) -> Pal {
+        let mut p = app().pal;
+        let k = if p.bg == DARK.bg { 0.07 } else { 0.11 };
+        let t = self.accent();
+        p.bg = mix(p.bg, t, k);
+        p.hover = mix(p.hover, t, k);
+        p.active = mix(p.active, t, k * 1.3);
+        p
+    }
+
+    /// How lit a control's hover highlight is, 0 to 1.
+    fn glow(&self, h: Hit) -> f32 {
+        self.fades.iter().find(|f| f.0 == h).map(|f| f.1).unwrap_or(0.0)
     }
 
     fn client(&self) -> (i32, i32) {
@@ -1198,9 +1251,16 @@ impl Win {
     }
 
     fn toggle_split(&mut self) {
-        if self.split.take().is_some() {
+        if let Some((l, r)) = self.split.take() {
+            // Slide shut, unless the pane being kept is the right-hand one,
+            // which would have to cross the window.
+            if self.active() == Some(l) {
+                self.closing = Some((l, r));
+            } else {
+                self.split_t = 0.0;
+            }
             self.layout();
-            self.repaint();
+            self.start_anim();
             return;
         }
         let Some(left) = self.active() else { return };
@@ -1209,9 +1269,10 @@ impl Win {
             self.tabs.iter().filter(|t| t.space == self.cur && t.id != left).max_by_key(|t| t.used).map(|t| t.id);
         let right = other.unwrap_or_else(|| self.push_tab(self.cur, String::new()));
         self.split = Some((left, right));
+        self.closing = None;
         self.ensure_webview(right);
         self.layout();
-        self.repaint();
+        self.start_anim();
     }
 
     fn switch_space(&mut self, i: usize) {
@@ -1495,14 +1556,20 @@ impl Win {
         if r - l < 8 || b - t < 8 {
             return Vec::new();
         }
-        match self.split {
+        match self.split.or(self.closing) {
             Some((a, c)) => {
+                // The right pane keeps its final width and slides in from the
+                // edge, so its page is laid out once; the left one gives way.
+                let k = self.split_t.clamp(0.0, 1.0);
                 let mid = (l + r) / 2;
-                let i = px(2.0);
+                let i = (px(2.0) as f32 * k).round() as i32;
                 let half = px(GAP) / 2;
+                let rest = mid + half + px(2.0);
+                let width = r - px(2.0) - rest;
+                let x = r + px(GAP) + ((rest - r - px(GAP)) as f32 * k).round() as i32;
                 vec![
-                    (a, RECT { left: l + i, top: t + i, right: mid - half - i, bottom: b - i }),
-                    (c, RECT { left: mid + half + i, top: t + i, right: r - i, bottom: b - i }),
+                    (a, RECT { left: l + i, top: t + i, right: (x - px(GAP) - i).max(l + 8), bottom: b - i }),
+                    (c, RECT { left: x, top: t + i, right: x + width, bottom: b - i }),
                 ]
             }
             None => vec![(active, RECT { left: l, top: t, right: r, bottom: b })],
@@ -1619,8 +1686,9 @@ impl Win {
 
     fn btn(&mut self, g: &Gfx, h: Hit, r: Rc) {
         self.hits.push((r, h));
-        if self.hover == h {
-            g.fill(r, r.h / 2.0, app().pal.hover, 1.0);
+        let lit = self.glow(h);
+        if lit > 0.01 {
+            g.fill(r, r.h / 2.0, self.chrome().hover, lit);
         }
     }
 
@@ -1630,7 +1698,7 @@ impl Win {
             let hdc = BeginPaint(self.hwnd, &mut ps);
             let (cw, ch) = self.client();
             let s = self.scale;
-            let bg = app().pal.bg;
+            let bg = self.chrome().bg;
             self.hits.clear();
             if self.fullscreen.is_some() {
                 let b = CreateSolidBrush(COLORREF(0));
@@ -1658,7 +1726,7 @@ impl Win {
     /// window-sized back buffer.
     unsafe fn draw_content(&mut self, hdc: HDC, left: i32, top: i32, cw: i32, ch: i32) {
         unsafe {
-            let p = app().pal;
+            let p = self.chrome();
             let bg = CreateSolidBrush(cref(p.bg));
             FillRect(hdc, &RECT { left, top, right: cw, bottom: ch }, bg);
             let _ = DeleteObject(bg.into());
@@ -1697,7 +1765,7 @@ impl Win {
 
     fn draw_top(&mut self, g: &Gfx, w: f32) {
         let a = app();
-        let p = a.pal;
+        let p = self.chrome();
         let geo = self.top_geom(w);
         let accent = self.accent();
         let (back, fwd, loading, blocked) = self
@@ -1757,7 +1825,8 @@ impl Win {
         // Shield pill; the icon sits on the centre of the left end cap.
         if let Some(r) = geo.shield {
             self.hits.push((r, Hit::Shield));
-            g.fill(r, r.h / 2.0, if self.hover == Hit::Shield { p.hover } else { p.pill }, 1.0);
+            g.fill(r, r.h / 2.0, p.pill, 1.0);
+            g.fill(r, r.h / 2.0, p.hover, self.glow(Hit::Shield));
             let (c, al) = if a.adblock { (accent, 1.0) } else { (p.dim, 0.7) };
             g.text("\u{EA18}", Rc::new(r.x, r.y, r.h, r.h), &g.icon, c, al);
             let count = if !a.adblock { "off".to_string() } else if blocked > 999 { "999+".into() } else { blocked.to_string() };
@@ -1772,17 +1841,17 @@ impl Win {
             (Hit::Close, geo.close, "\u{E8BB}"),
         ] {
             self.hits.push((r, h));
-            let hot = self.hover == h;
-            if hot {
-                g.fill(r, r.h / 2.0, if h == Hit::Close { 0xC42B1C } else { p.hover }, 1.0);
+            let lit = self.glow(h);
+            if lit > 0.01 {
+                g.fill(r, r.h / 2.0, if h == Hit::Close { 0xC42B1C } else { p.hover }, lit);
             }
-            g.text(glyph, r, &g.icon_s, if hot && h == Hit::Close { 0xFFFFFF } else { p.text }, 0.9);
+            g.text(glyph, r, &g.icon_s, if lit > 0.5 && h == Hit::Close { 0xFFFFFF } else { p.text }, 0.9);
         }
     }
 
     fn draw_side(&mut self, g: &Gfx, h: f32) {
         let a = app();
-        let p = a.pal;
+        let p = self.chrome();
         let sw = self.side_w;
         let open = sw > 150.0;
         let accent = self.accent();
@@ -1886,6 +1955,7 @@ impl Win {
         let seeded = self.seeded;
         let mut placed: Vec<(Item, f32, f32, f32, bool)> = Vec::new();
         let mut moving = false;
+        let mut sel_to = None;
         let mut content_y = 0.0;
         for (item, ih) in &items {
             let key = match *item {
@@ -1906,6 +1976,9 @@ impl Win {
                     self.row_anim.len() - 1
                 }
             };
+            if matches!(key, Hit::Tab(id) if Some(id) == active) {
+                sel_to = Some(to);
+            }
             let ra = &mut self.row_anim[at];
             ra.to = to;
             ra.seen = true;
@@ -1922,6 +1995,17 @@ impl Win {
             placed.push((*item, *ih, base + ra.y, ra.alpha, lifted));
         }
         self.row_anim.retain(|ra| ra.seen);
+        // The selection is one pill that glides to the active row; it only
+        // jumps when there was nothing selected before.
+        self.sel_to = sel_to;
+        if self.sel.is_none() || sel_to.is_none() || !self.seeded {
+            self.sel = sel_to;
+        }
+        if let (Some(at), Some(to)) = (self.sel, self.sel_to)
+            && (at - to).abs() > 0.5
+        {
+            moving = true;
+        }
         self.seeded = true;
         if moving {
             self.start_anim();
@@ -1929,6 +2013,9 @@ impl Win {
         placed.sort_by_key(|pl| pl.4);
 
         g.clip(list);
+        if let Some(at) = self.sel {
+            g.fill(Rc::new(PAD, base + at, sw - 2.0 * PAD, ROW_H), CAP, p.active, 1.0);
+        }
         for (item, ih, top, fa, lifted) in placed {
             if top + ih < list.y || top > list.y + list.h {
                 continue;
@@ -1955,11 +2042,14 @@ impl Win {
                         g.fill(r, CAP, p.active, 1.0);
                         g.ring(r.inset(0.6), CAP, 1.2, accent, 0.9);
                     } else if is_active {
-                        g.fill(r, CAP, p.active, fa);
+                        // Drawn above, once, as the gliding selection pill.
                     } else if in_split {
                         g.fill(r, CAP, p.active, 0.5 * fa);
-                    } else if hot {
-                        g.fill(r, CAP, p.hover, fa);
+                    } else {
+                        let lit = self.glow(Hit::Tab(row.id)).max(self.glow(Hit::TabClose(row.id)));
+                        if lit > 0.01 {
+                            g.fill(r, CAP, p.hover, fa * lit);
+                        }
                     }
                     if let Some(gr) = self.groups.iter().find(|gr| gr.id == row.group) {
                         g.fill(Rc::new(2.5, top + 7.0, 3.0, ROW_H - 14.0), 1.5, ACCENTS[gr.color], 0.9);
@@ -1979,8 +2069,9 @@ impl Win {
                             if let Some(c) = clip(cr) {
                                 self.hits.push((c, Hit::TabClose(row.id)));
                             }
-                            if self.hover == Hit::TabClose(row.id) {
-                                g.dot(cx, mid, 11.0, if is_active { p.hover } else { p.active }, 1.0);
+                            let lit = self.glow(Hit::TabClose(row.id));
+                            if lit > 0.01 {
+                                g.dot(cx, mid, 11.0, if is_active { p.hover } else { p.active }, lit);
                             }
                             g.text("\u{E711}", cr, &g.icon_s, p.text, 0.8);
                         }
@@ -1993,7 +2084,7 @@ impl Win {
                     let gr = &self.groups[gi];
                     let (gid, color, collapsed, name) = (gr.id, ACCENTS[gr.color], gr.collapsed, gr.name.clone());
                     let n = self.tabs.iter().filter(|t| t.group == gid).count();
-                    g.fill(r, CAP, color, fa * if self.hover == Hit::Group(gid) { 0.3 } else { 0.18 });
+                    g.fill(r, CAP, color, fa * (0.18 + 0.12 * self.glow(Hit::Group(gid))));
                     g.dot(lead, mid, 5.0, color, fa);
                     if open {
                         let label = if collapsed { format!("{name}  \u{00B7}  {n}") } else { name };
@@ -2013,9 +2104,7 @@ impl Win {
                 }
                 Item::New | Item::AddAcct => {
                     let hit = if matches!(item, Item::New) { Hit::NewTab } else { Hit::AddAccount };
-                    if self.hover == hit {
-                        g.fill(r, CAP, p.hover, 1.0);
-                    }
+                    g.fill(r, CAP, p.hover, self.glow(hit));
                     g.text("\u{E710}", Rc::new(lead - 10.0, mid - 10.0, 20.0, 20.0), &g.icon_s, p.dim, 1.0);
                     if open {
                         g.text(if hit == Hit::NewTab { "New tab" } else { "Add account" }, text_r, &g.ui, p.dim, 1.0);
@@ -2033,11 +2122,8 @@ impl Win {
                 }
                 Item::Acct(i) => {
                     let acct = &a.accounts[i];
-                    let hot = self.hover == Hit::Account(acct.id);
                     let open_here = self.tabs.iter().any(|t| t.profile == acct.id);
-                    if hot {
-                        g.fill(r, CAP, p.hover, 1.0);
-                    }
+                    g.fill(r, CAP, p.hover, self.glow(Hit::Account(acct.id)));
                     let color = provider(&acct.email).1;
                     let letter = acct.email.chars().next().unwrap_or('?').to_uppercase().to_string();
                     g.dot(lead, mid, 10.0, color, fa);
@@ -2692,6 +2778,59 @@ impl Win {
                 ra.alpha = 1.0;
             }
         }
+        // Hover highlights ease towards lit or unlit.
+        let hover = self.hover;
+        if hover != Hit::None && !self.fades.iter().any(|f| f.0 == hover) {
+            self.fades.push((hover, 0.0));
+        }
+        let quick = 1.0 - (-dt.min(0.05) / (EASE * 0.55)).exp();
+        for f in &mut self.fades {
+            let to = if f.0 == hover { 1.0 } else { 0.0 };
+            if (f.1 - to).abs() > 0.02 {
+                f.1 += (to - f.1) * quick;
+                busy = true;
+            } else {
+                f.1 = to;
+            }
+        }
+        self.fades.retain(|f| f.1 > 0.0 || f.0 == hover);
+
+        // The selection pill glides to the active row.
+        if let (Some(at), Some(to)) = (self.sel, self.sel_to) {
+            if (at - to).abs() > 0.5 {
+                self.sel = Some(at + (to - at) * k);
+                busy = true;
+            } else {
+                self.sel = Some(to);
+            }
+        }
+
+        // The space colour cross-fades.
+        let want = rgb3(self.accent_to());
+        for (c, w) in self.tint.iter_mut().zip(want) {
+            if (*c - w).abs() > 0.6 {
+                *c += (w - *c) * k * 0.7;
+                busy = true;
+            } else {
+                *c = w;
+            }
+        }
+
+        // The split view slides open and shut.
+        let open = if self.split.is_some() { 1.0 } else { 0.0 };
+        if self.split.is_none() && self.closing.is_none() {
+            self.split_t = 0.0;
+        } else if (self.split_t - open).abs() > 0.004 {
+            self.split_t += (open - self.split_t) * k;
+            busy = true;
+            relayout = true;
+        } else {
+            self.split_t = open;
+            if self.closing.take().is_some() {
+                relayout = true;
+            }
+        }
+
         let target = if self.is_folded() { SIDE_FOLD } else { SIDE_OPEN };
         if (self.side_w - target).abs() > 0.5 {
             self.side_w += (target - self.side_w) * k;
@@ -2957,7 +3096,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 let h = a.hit_at(x, y);
                 if h != a.hover {
                     a.hover = h;
-                    a.repaint();
+                    a.start_anim();
                 }
                 return LRESULT(0);
             }
@@ -2965,7 +3104,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 a.tracking = false;
                 if a.hover != Hit::None {
                     a.hover = Hit::None;
-                    a.repaint();
+                    a.start_anim();
                 }
                 return LRESULT(0);
             }
