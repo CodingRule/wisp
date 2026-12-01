@@ -46,7 +46,7 @@ const CAP: f32 = ROW_H / 2.0;
 const PAD: f32 = 8.0;
 const GAP: f32 = 8.0;
 const BOTTOM: f32 = 40.0;
-const PANE_R: f32 = 12.0;
+const PANE_R: f32 = 18.0;
 const BTN: f32 = 30.0;
 const MAX_SPACES: usize = 6;
 /// Below this width the sidebar folds itself and the top bar drops extras.
@@ -1740,18 +1740,20 @@ impl Win {
             for (id, rc) in self.panes() {
                 if self.split.is_some() && self.active() == Some(id) {
                     // A ring around the focused half, concentric with the pane.
+                    // Cut from the same kind of region as the pane itself, so
+                    // the two corner arcs share one centre to the pixel.
                     let i = (2.0 * self.scale).round() as i32;
-                    let old = SelectObject(hdc, ring.into());
-                    let _ = RoundRect(hdc, rc.left - i, rc.top - i, rc.right + i + 1, rc.bottom + i + 1, d + 2 * i, d + 2 * i);
-                    SelectObject(hdc, old);
+                    let rgn = CreateRoundRectRgn(rc.left - i, rc.top - i, rc.right + i + 1, rc.bottom + i + 1, d + 2 * i, d + 2 * i);
+                    let _ = FillRgn(hdc, rgn, ring);
+                    let _ = DeleteObject(rgn.into());
                 }
                 let Some(t) = self.tabr(id) else { continue };
                 if !t.pane.is_invalid() {
                     continue;
                 }
-                let old = SelectObject(hdc, card.into());
-                let _ = RoundRect(hdc, rc.left, rc.top, rc.right + 1, rc.bottom + 1, d, d);
-                SelectObject(hdc, old);
+                let rgn = CreateRoundRectRgn(rc.left, rc.top, rc.right + 1, rc.bottom + 1, d, d);
+                let _ = FillRgn(hdc, rgn, card);
+                let _ = DeleteObject(rgn.into());
                 let mut text: Vec<u16> = "New tab  \u{00B7}  type a search or an address".encode_utf16().collect();
                 let mut r = rc;
                 DrawTextW(hdc, &mut text, &mut r, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);

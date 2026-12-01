@@ -344,7 +344,7 @@ One clock. `--slide` is 900 ms on `cubic-bezier(0.16, 1, 0.3, 1)`; state changes
 ### Do:
 - **Do** give every new band one flat material ground from the palette and say which part of the disk it is.
 - **Do** set display lettering in Anybody with an explicit width (122% for headlines, 150% with 0.14em tracking and uppercase for markings).
-- **Do** make every pressable thing a pill or a circle and every line 2px solid.
+- **Do** make every pressable thing a pill or a circle and every ruled line and component outline 2px solid.
 - **Do** time new motion as a fraction or multiple of the 900 ms slide on `cubic-bezier(0.16, 1, 0.3, 1)`, and start entrances part-visible.
 - **Do** print a figure in Martian Mono with tabular numerals and put its method or source next to it.
 - **Do** flip the focus ring to cobalt on paper, steel and yellow grounds.
@@ -356,6 +356,6 @@ One clock. `--slide` is 900 ms on `cubic-bezier(0.16, 1, 0.3, 1)`; state changes
 - **Don't** use moulded uppercase lettering as a small heading above a section headline. It marks the object only.
 - **Don't** add a second handwritten note, or use the hand font for anything but an aside.
 - **Don't** use Martian Mono for prose, headings or buttons.
-- **Don't** introduce a colour that is not a part of the disk, or use red for anything that is not a measured figure or a stated limit.
+- **Don't** introduce a colour that is not a part of the disk, or tint table rows red for emphasis alone; the red-tint row is for the unflattering figure.
 - **Don't** fade anything in from fully invisible, or loop motion other than the insert arrow's nudge.
 - **Don't** carry the browser shell's dark interface styling onto the site; it is a different system.
